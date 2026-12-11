@@ -6,13 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/domain"
 	"github.com/BlackVS/gonetik/internal/selfupdate"
 )
 
+const communityUpgradeRepository = "https://github.com/BlackVS/gonetik"
+
 type upgradePageData struct {
+	Source      string
 	Status      selfupdate.Status
 	Unavailable string
 	Watch       bool
@@ -23,7 +27,11 @@ func (u *ui) upgradeData(r *http.Request) upgradePageData {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	status, err := u.UpgradeCall(ctx, http.MethodGet, "/status", nil)
-	data := upgradePageData{Status: status, Version: u.Version, Watch: status.Busy}
+	source := "custom"
+	if status.URL == "" || (status.Kind == "github" && strings.TrimSuffix(status.URL, "/") == communityUpgradeRepository && !status.HasToken) {
+		source = "community"
+	}
+	data := upgradePageData{Status: status, Version: u.Version, Watch: status.Busy, Source: source}
 	if err != nil {
 		data.Unavailable = err.Error()
 		data.Watch = r.URL.Query().Get("watch") == "1"
@@ -49,6 +57,18 @@ func (u *ui) upgradeSourceSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := selfupdate.Settings{Kind: r.FormValue("kind"), URL: r.FormValue("repository"), Token: r.FormValue("token"), ClearToken: r.FormValue("clear_token") == "1", Revision: revision}
+	switch r.FormValue("source") {
+	case "community":
+		// A preset must never reuse or forward a custom source's credential.
+		settings = selfupdate.Settings{Kind: "github", URL: communityUpgradeRepository, ClearToken: true, Revision: revision}
+	case "custom", "": // Retain submissions from pages opened before this UI upgrade.
+	case "subscription":
+		u.fail(w, r, 400, "Subscription distribution is not available yet. Use a supplied signed offline bundle or an administrator-configured custom source.")
+		return
+	default:
+		u.fail(w, r, 400, "Unknown update source; reload this page.")
+		return
+	}
 	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/source", settings); err != nil {
 		u.fail(w, r, 400, err.Error())
 		return

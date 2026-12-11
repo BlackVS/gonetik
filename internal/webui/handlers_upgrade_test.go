@@ -21,6 +21,7 @@ type fakeUpgrader struct {
 	applied        int
 	checkedEdition string
 	failReads      int
+	savedSettings  selfupdate.Settings
 }
 
 func (f *fakeUpgrader) call(_ context.Context, method, path string, input any) (selfupdate.Status, error) {
@@ -34,6 +35,7 @@ func (f *fakeUpgrader) call(_ context.Context, method, path string, input any) (
 		switch path {
 		case "/source":
 			settings := input.(selfupdate.Settings)
+			f.savedSettings = settings
 			f.status.URL = settings.URL
 			f.status.Kind = settings.Kind
 			f.status.Revision++
@@ -202,5 +204,56 @@ func TestUpgradeConversionOptInIsExplicit(t *testing.T) {
 				t.Fatalf("check not submitted: %d %s", response.Code, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestUpgradeSourcePreset(t *testing.T) {
+	for _, source := range []string{"community", "custom", "subscription", "unknown"} {
+		t.Run(source, func(t *testing.T) {
+			h, fake := upgradeUI(t)
+			result := postAction(h, "/ui/admin/upgrade/source", url.Values{"csrf": {"csrf-test"}, "revision": {"1"}, "source": {source}, "kind": {"gitea"}, "repository": {"https://mirror.example.test/releases"}, "token": {"never-forward-this"}})
+			switch source {
+			case "community":
+				if result.Code != 303 || fake.savedSettings.Kind != "github" || fake.savedSettings.URL != communityUpgradeRepository || fake.savedSettings.Token != "" || !fake.savedSettings.ClearToken || fake.savedSettings.Revision != 1 {
+					t.Fatalf("preset did not isolate credentials: status=%d", result.Code)
+				}
+			case "custom":
+				if result.Code != 303 || fake.savedSettings.URL != "https://mirror.example.test/releases" || fake.savedSettings.Token != "never-forward-this" {
+					t.Fatal("custom source changed")
+				}
+			default:
+				if result.Code != 400 || fake.status.Revision != 1 {
+					t.Fatal("unsupported selection mutated settings")
+				}
+			}
+		})
+	}
+}
+
+func TestUpgradeSourceRendering(t *testing.T) {
+	for _, configured := range []bool{false, true} {
+		h, fake := upgradeUI(t)
+		fake.status.Configured = configured
+		if !configured {
+			fake.status.URL = ""
+		}
+		page := httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", "/ui/admin?tab=instance", nil))
+		html := page.Body.String()
+		for _, want := range []string{"Subscription — not available yet", "Advanced source settings", "does not change your installed edition", "clears any saved repository token"} {
+			if !strings.Contains(html, want) {
+				t.Fatalf("missing %q", want)
+			}
+		}
+		if strings.Contains(html, `<details id="upgrade-custom-source" open`) {
+			t.Fatal("technical details must start collapsed")
+		}
+		want := `value="custom" selected`
+		if !configured {
+			want = `value="community" selected`
+		}
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing selection %s", want)
+		}
 	}
 }

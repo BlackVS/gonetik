@@ -47,6 +47,7 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 				chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=instance"),
 				chromedp.WaitVisible(`#upgrade-settings`, chromedp.ByQuery),
 				chromedp.Evaluate(`document.querySelector('#upgrade-source-save').disabled && !document.querySelector('.upgrade-saved-action button').disabled`, &clean),
+				chromedp.Click(`#upgrade-custom-source summary`, chromedp.ByQuery),
 				chromedp.SendKeys(`#upgrade-settings input[name=repository]`, "-changed", chromedp.ByQuery),
 				chromedp.Evaluate(`!document.querySelector('#upgrade-source-save').disabled && document.querySelector('.upgrade-saved-action button').disabled && !document.querySelector('#upgrade-unsaved').hidden`, &dirty),
 				chromedp.Evaluate(`(()=>{let input=document.querySelector('#upgrade-settings input[name=repository]');input.value='https://forge.example.test/owner/repo';input.dispatchEvent(new Event('input',{bubbles:true}));})()`, nil),
@@ -145,5 +146,51 @@ func TestBrowserUpgradeEditionSelection(t *testing.T) {
 	defer fake.mu.Unlock()
 	if fake.checkedEdition != "home" || fake.applied != 0 {
 		t.Fatalf("selection=%q applied=%d", fake.checkedEdition, fake.applied)
+	}
+}
+
+func TestBrowserUpgradeSourcePreset(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			h, fake := upgradeUI(t)
+			server := httptest.NewServer(h)
+			defer server.Close()
+			allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
+			defer stop()
+			browser, closeBrowser := chromedp.NewContext(allocator)
+			defer closeBrowser()
+			ctx, cancel := context.WithTimeout(browser, time.Minute)
+			defer cancel()
+			var collapsed, dirty, clean, overflow bool
+			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=instance"), chromedp.WaitVisible(`#upgrade-settings`, chromedp.ByQuery),
+				chromedp.Evaluate(`!document.querySelector('#upgrade-custom-source').open`, &collapsed),
+				chromedp.Evaluate(`(()=>{let f=document.querySelector('#upgrade-settings');f.elements.source.value='community';f.elements.source.dispatchEvent(new Event('change',{bubbles:true}));})()`, nil),
+				chromedp.Evaluate(`!document.querySelector('#upgrade-source-save').disabled && document.querySelector('.upgrade-saved-action button').disabled && document.querySelector('#upgrade-settings').elements.token.disabled`, &dirty),
+				chromedp.Click(`#upgrade-source-save`, chromedp.ByQuery),
+				chromedp.WaitReady(`#upgrade-settings input[name=revision][value="2"]`, chromedp.ByQuery),
+				chromedp.Evaluate(`document.querySelector('#upgrade-settings').elements.source.value==='community' && document.querySelector('#upgrade-source-save').disabled && document.querySelector('#upgrade-settings').elements.repository.disabled`, &clean),
+				chromedp.Evaluate(`document.documentElement.scrollWidth>window.innerWidth`, &overflow),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !collapsed || !dirty || !clean || overflow {
+				t.Fatalf("collapsed=%v dirty=%v clean=%v overflow=%v", collapsed, dirty, clean, overflow)
+			}
+			fake.mu.Lock()
+			saved := fake.savedSettings
+			fake.mu.Unlock()
+			if saved.Token != "" || !saved.ClearToken || saved.URL != communityUpgradeRepository {
+				t.Fatal("public preset retained custom credentials")
+			}
+			if dir := os.Getenv("GONETIK_UPGRADE_SCREENSHOTS"); dir != "" {
+				var shot []byte
+				if err := chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("source-%d.png", width)), shot, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

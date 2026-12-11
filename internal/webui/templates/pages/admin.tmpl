@@ -62,13 +62,20 @@
 <h2 id="gonetik-upgrade-heading">Gonetik upgrades</h2>
 <p>Upgrade this service using project-signed release files. Repository access and signature trust are separate; the trusted public key is embedded in Gonetik.</p>
 {{if not $u.Unavailable}}
-<form id="upgrade-settings" method="post" action="/ui/admin/upgrade/source" hx-post="/ui/admin/upgrade/source" class="stack job-editor" data-busy="{{$u.Status.Busy}}">
+<form id="upgrade-settings" method="post" action="/ui/admin/upgrade/source" hx-post="/ui/admin/upgrade/source" class="stack job-editor" data-busy="{{$u.Status.Busy}}" data-configured="{{$u.Status.Configured}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$u.Status.Revision}}">
+<label>Update source <select name="source" aria-describedby="upgrade-source-help"><option value="community" {{if eq $u.Source "community"}}selected{{end}}>Community</option><option value="subscription" disabled>Subscription — not available yet</option><option value="custom" {{if eq $u.Source "custom"}}selected{{end}}>Custom source — advanced</option></select></label>
+<p id="upgrade-source-help" class="muted small">Community provides public Community releases. Subscription distribution for Home and Pro is not available yet; use a supplied signed offline bundle or a custom source. Selecting a source does not change your installed edition. Home, Pro and legacy full installations cannot convert to Community.</p>
+<p class="muted small">Saving Community uses the public project source and clears any saved repository token. A custom source keeps your existing settings unless you edit them.</p>
+<details id="upgrade-custom-source">
+<summary>Advanced source settings</summary>
+<p class="muted small">These settings apply only when Custom source is selected. Use them for a mirror or a repository migration.</p>
 <label>Repository type <select name="kind"><option value="gitea" {{if eq $u.Status.Kind "gitea"}}selected{{end}}>Gitea repository</option><option value="github" {{if eq $u.Status.Kind "github"}}selected{{end}}>Public GitHub repository</option><option value="directory" {{if eq $u.Status.Kind "directory"}}selected{{end}}>HTTPS release directory</option></select></label>
-<label>Repository URL <input type="url" name="repository" value="{{$u.Status.URL}}" placeholder="https://forge.example.com/owner/gonetik" required></label>
+<label>Repository URL <input type="url" name="repository" value="{{$u.Status.URL}}" placeholder="https://forge.example.com/owner/gonetik"></label>
 <label>Read-only access token <input type="password" name="token" autocomplete="new-password" placeholder="{{if $u.Status.HasToken}}Saved; leave empty to keep{{else}}Optional for a public source{{end}}"></label>
 <label class="check"><input type="checkbox" name="clear_token" value="1"> Clear saved access token</label>
 <p class="muted small">Gitea and GitHub discover the latest stable release. A release directory contains the signed manifest and binaries for one version. Changing repositories requires entering its token or clearing the old token.</p>
+</details>
 <button id="upgrade-source-save" class="btn btn-primary" {{if $u.Status.Busy}}disabled{{end}}>Save source</button>
 <p id="upgrade-unsaved" class="warn" hidden>Save or revert these changes before checking or upgrading.</p>
 </form>

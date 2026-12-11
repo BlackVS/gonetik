@@ -718,8 +718,8 @@
     },
     {
       "path": "docs/community-release-notes.md",
-      "sha256": "e55162514d2ada7d162bb94ff75e0bff75e1f0958e763904b58a92b34ca7fdd8",
-      "bytes": 101,
+      "sha256": "b7f5e42545aa5890d5fc857040c2d39931daf69c68ec250a6a2a50d968b9cb48",
+      "bytes": 1167,
       "first_party": true
     },
     {
@@ -5074,14 +5074,14 @@
     },
     {
       "path": "internal/webui/handlers_upgrade.go",
-      "sha256": "3c6e5c7a219a94779865ba7d4d87068e136205280cd85a1188568d5e0513d979",
-      "bytes": 5093,
+      "sha256": "dbc938a6bef51fb813533809f728164b215526b5228d340a9762cbe81d5a5092",
+      "bytes": 5998,
       "first_party": true
     },
     {
       "path": "internal/webui/handlers_upgrade_test.go",
-      "sha256": "7d9a576e9d84b233edc3ea3b8d242503da4a0dd3b87d6d0907704b00ba0ee9b6",
-      "bytes": 7779,
+      "sha256": "2ca490ef3a58ed64dea4ac5b84cef85ac50fc78c4a113af603dcd9fa0593975e",
+      "bytes": 9908,
       "first_party": true
     },
     {
@@ -5332,8 +5332,8 @@
     },
     {
       "path": "internal/webui/static/app.js",
-      "sha256": "60aff81d3e4da7b5e61e15554c93a4ec6974b8cca3c78d94938504fa37386b5b",
-      "bytes": 23518,
+      "sha256": "f70c4d2c6d4f5f9b08d98e027a693b3dcf46807fcf170b273924041299706517",
+      "bytes": 23809,
       "first_party": true
     },
     {
@@ -5374,8 +5374,8 @@
     },
     {
       "path": "internal/webui/templates/pages/admin.tmpl",
-      "sha256": "ff8a91dec1c5586ae82ee64a1741804a6b4be1ed61df3187d52bc50c52113a62",
-      "bytes": 26318,
+      "sha256": "4f8e0b637f86d90e6ce366ce05193d3f8b1dbfffbddf1d989bbcb8ef5a61ad78",
+      "bytes": 27481,
       "first_party": true
     },
     {
@@ -5524,8 +5524,8 @@
     },
     {
       "path": "internal/webui/upgrade_browser_test.go",
-      "sha256": "0645e767285cc9131302ca14f47c0103ca68a450f169423577d45fe26eba24db",
-      "bytes": 6439,
+      "sha256": "859dc2501ae576754a1b4e387ed1b5905812c7d0dbf2acb36b2d0c516f4a339c",
+      "bytes": 9063,
       "first_party": true
     },
     {

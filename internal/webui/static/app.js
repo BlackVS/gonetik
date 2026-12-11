@@ -84,12 +84,17 @@
 	function updateUpgradeControls() {
 		var form = document.getElementById("upgrade-settings");
 		if (!form) return;
+		var custom = form.elements.source.value === "custom";
+		form.querySelectorAll("#upgrade-custom-source input, #upgrade-custom-source select").forEach(function (field) {
+			field.disabled = !custom;
+		});
+		form.elements.repository.required = custom;
 		var state = JSON.stringify(Array.from(new FormData(form).entries()));
 		if (!upgradeBaseline.has(form)) upgradeBaseline.set(form, state);
 		var dirty = state !== upgradeBaseline.get(form);
 		var status = document.getElementById("instance-upgrade-status");
 		var busy = !status || status.dataset.busy === "true";
-		document.getElementById("upgrade-source-save").disabled = !dirty || busy;
+		document.getElementById("upgrade-source-save").disabled = (!dirty && form.dataset.configured === "true") || busy;
 		document.getElementById("upgrade-unsaved").hidden = !dirty;
 		document.querySelectorAll(".upgrade-saved-action button").forEach(function (button) {
 			button.disabled = dirty || button.dataset.savedEnabled !== "true";
