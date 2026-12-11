@@ -3,6 +3,12 @@
   "edition": "community",
   "files": [
     {
+      "path": ".github/workflows/community.yml",
+      "sha256": "4bdb4e8d54e843308d93edf37ff6c58a20cf51bb9de5ab8ed0f414762f2b9f87",
+      "bytes": 3381,
+      "first_party": true
+    },
+    {
       "path": "LICENSE.md",
       "sha256": "5c7a5ccd847fcc285dda039e511ba013693fe979dfc5faee47f6fb59c7add337",
       "bytes": 4529,
@@ -16,8 +22,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "c98b9f8742e970c8bf9f98913f91d237f9043c358dfe296befdcb6ceebb31591",
-      "bytes": 2343,
+      "sha256": "a8c4e402d975b9b9a85410bea8fc525e0050383d3a8d1411b42a8f9dcf7a81c5",
+      "bytes": 2658,
       "first_party": true
     },
     {
@@ -708,6 +714,12 @@
       "path": "docs/community-recovery.md",
       "sha256": "82eb87cdaed0dd964ae43cf11a9916f661ed460458673ab0e654358f0b4939bd",
       "bytes": 4262,
+      "first_party": true
+    },
+    {
+      "path": "docs/community-release-notes.md",
+      "sha256": "e55162514d2ada7d162bb94ff75e0bff75e1f0958e763904b58a92b34ca7fdd8",
+      "bytes": 101,
       "first_party": true
     },
     {
@@ -2524,8 +2536,8 @@
     },
     {
       "path": "internal/recoveryexport/instance_capture_create_test.go",
-      "sha256": "e1dda0b039466d87455375d2a12d63a325159813bc48d18291974592082b0cb2",
-      "bytes": 12812,
+      "sha256": "bc83ba299451f79d76d28cbc0a2b72fafec532e8b781b4a03a6ebfbb26e11862",
+      "bytes": 12966,
       "first_party": true
     },
     {
@@ -5538,6 +5550,24 @@
       "path": "licenses/supplemental/go-localereader.txt",
       "sha256": "dceede03550621e65ec7b79fcba87cf6dbb9d31132a8ae71a8fe8ceec0af7da3",
       "bytes": 1085,
+      "first_party": true
+    },
+    {
+      "path": "release-public-key.txt",
+      "sha256": "9da3bdfa9831b20644b39174a8ec801022057c4352a4d85c2e0cd494171f9a7d",
+      "bytes": 45,
+      "first_party": true
+    },
+    {
+      "path": "scripts/community/release.py",
+      "sha256": "007be328cd840384d05e6218ce5d620f0ca4685f096881aef62923a059242f38",
+      "bytes": 11637,
+      "first_party": true
+    },
+    {
+      "path": "scripts/community/release_test.py",
+      "sha256": "4da718c7a14feb16c13c2e1906bfceeca6c3e0ecaba30b8bdc67c57da197d7d7",
+      "bytes": 5115,
       "first_party": true
     }
   ]

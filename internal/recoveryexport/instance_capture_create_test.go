@@ -30,7 +30,11 @@ func captureCreateFixture(t *testing.T) (InstanceCaptureOptions, *age.X25519Iden
 	require(t, err)
 	public, err := ParseInstanceSigningPublicKey(raw)
 	require(t, err)
-	return InstanceCaptureOptions{Plan: plan, OperationDirectory: filepath.Join(t.TempDir(), "operation"), Recipient: identity.Recipient().String(), ProducerVersion: "fixture", ProducerCommit: strings.Repeat("a", 40), Limits: DefaultInstanceValidationLimits(), CaptureTimeout: time.Minute, AssemblyTimeout: time.Minute}, identity, public
+	// This fixture is small; do not require production-sized free disk space.
+	limits := DefaultInstanceValidationLimits()
+	limits.PayloadBytes = 64 << 20
+	limits.CiphertextBytes = 80 << 20
+	return InstanceCaptureOptions{Plan: plan, OperationDirectory: filepath.Join(t.TempDir(), "operation"), Recipient: identity.Recipient().String(), ProducerVersion: "fixture", ProducerCommit: strings.Repeat("a", 40), Limits: limits, CaptureTimeout: time.Minute, AssemblyTimeout: time.Minute}, identity, public
 }
 
 func TestInstanceCaptureCreateAndRetry(t *testing.T) {
@@ -197,6 +201,7 @@ func TestInstanceCaptureCreateTransferJournals(t *testing.T) {
 
 func TestInstanceCaptureAssemblyFailureRetriesFrozenState(t *testing.T) {
 	o, _, _ := captureCreateFixture(t)
+	limits := o.Limits
 	o.Limits.CiphertextBytes = 1
 	if _, err := CaptureInstanceArchive(t.Context(), o); err == nil {
 		t.Fatal("archive byte ceiling ignored")
@@ -206,7 +211,7 @@ func TestInstanceCaptureAssemblyFailureRetriesFrozenState(t *testing.T) {
 	if record.Phase != "staged" {
 		t.Fatal("assembly failure lost reusable staging checkpoint")
 	}
-	o.Limits = DefaultInstanceValidationLimits()
+	o.Limits = limits
 	o.Plan = InstancePlanOptions{}
 	_, err := CaptureInstanceArchive(t.Context(), o)
 	require(t, err)

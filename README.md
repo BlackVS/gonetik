@@ -43,3 +43,8 @@ This staging tree is not a signed release or an automatic update target.
 
 See [Community archive recovery](docs/community-recovery.md) for the independent
 S3 client procedure and local recovery limits.
+
+GitHub Actions builds and tests this public tree on Linux and Windows. Ordinary
+runs retain unsigned test artifacts only. Version-tag releases require the
+maintainer's release approval and protected signing environment; signed releases
+appear under GitHub Releases. See the public workflow for exact build inputs.

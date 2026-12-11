@@ -1,0 +1,89 @@
+name: Community
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: community-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - name: Test public source
+        shell: bash
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOPRIVATE: ''
+          GONOPROXY: ''
+          GONOSUMDB: ''
+          GOTOOLCHAIN: local
+        run: |
+          python scripts/community/release_test.py
+          go test -mod=readonly ./...
+      - name: Build unsigned artifacts
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=v0.0.0
+          if [ "$REF_TYPE" = tag ]; then version="$REF_NAME"; fi
+          python scripts/community/release.py build --source . --revision "$(git rev-parse HEAD)" --version "$version" --output "$RUNNER_TEMP/community" --notes docs/community-release-notes.md --public-key release-public-key.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: community-${{ matrix.os }}
+          path: ${{ runner.temp }}/community
+          retention-days: 7
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.COMMUNITY_RELEASES_ENABLED == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: community-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: community-ubuntu-24.04
+          path: ${{ runner.temp }}/community
+      - name: Build signing tool from reviewed source
+        run: go build -mod=readonly -o "$RUNNER_TEMP/signer" ./cmd/gonetik
+      - name: Sign and package
+        env:
+          COMMUNITY_SIGNING_KEY: ${{ secrets.COMMUNITY_SIGNING_KEY }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python3 scripts/community/release.py seal --output "$RUNNER_TEMP/community" --version "$RELEASE_VERSION" --revision "$GITHUB_SHA" --signer "$RUNNER_TEMP/signer" --public-key release-public-key.txt --key-env COMMUNITY_SIGNING_KEY
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python3 scripts/community/release.py publish --output "$RUNNER_TEMP/community" --version "$RELEASE_VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
