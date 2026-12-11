@@ -1,0 +1,213 @@
+package webui
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/go-chi/chi/v5"
+)
+
+func TestDeviceFactsUpdateActions(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := chi.NewRouter()
+	reader.Mount("/ui", Handler(Config{Store: st, Sessions: readSessions{}, Logger: slog.New(slog.DiscardHandler)}))
+	for _, tc := range []struct {
+		name, current, latest, firmware, offered string
+		available                                bool
+		buttons                                  int
+	}{
+		{"both", "7.25", "7.25.1", "7.25", "7.25.1", true, 2},
+		{"firmware only", "7.25.1", "7.25.1", "7.25", "7.25.1", false, 1},
+		{"current", "7.25.1", "7.25.1", "7.25.1", "7.25.1", false, 0},
+		{"older firmware offer", "7.25.1", "7.25.1", "7.25.1", "7.25", false, 0},
+		{"CHR", "7.25", "7.25.1", "", "", true, 1},
+		{"stale equal offer", "7.25.1", "7.25.1", "", "", true, 0},
+		{"stale lower offer", "7.26", "7.25.1", "", "", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := st.RecordDeviceUpdateCheck(ctx, id, tc.current, tc.latest, "stable", tc.firmware, tc.offered, tc.available); err != nil {
+				t.Fatal(err)
+			}
+			for _, readOnly := range []bool{false, true} {
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest("GET", "/ui/devices/1", nil)
+				if readOnly {
+					reader.ServeHTTP(w, r)
+				} else {
+					h.ServeHTTP(w, r)
+				}
+				_, facts, found := strings.Cut(w.Body.String(), `<section class="facts">`)
+				facts, _, _ = strings.Cut(facts, "</section>")
+				if w.Code != 200 || !found || !strings.Contains(facts, "<td>RouterOS</td>") {
+					t.Fatal(w.Body.String())
+				}
+				want := tc.buttons
+				if readOnly {
+					want = 0
+				}
+				if got := strings.Count(facts, `hx-post="/ui/devices/1/update"`); got != want {
+					t.Fatalf("readOnly=%v: %d buttons, want %d", readOnly, got, want)
+				}
+				if strings.Contains(facts, "<td>RouterBOARD firmware</td>") != (tc.firmware != "") {
+					t.Fatalf("unexpected firmware row: %s", facts)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateDrilldownAndSavedCheck(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	for i := 0; i < 102; i++ {
+		id, err := st.CreateDevice(ctx, domain.Device{Name: fmt.Sprintf("router-%03d", i), Address: "x", OSVersion: "7.25"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			if err := st.RecordDeviceUpdateCheck(ctx, id, "7.25", "7.25.1", "stable", "", "", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for path, want := range map[string]string{
+		"/ui/":                              `href="/ui/devices?filter=updates"`,
+		"/ui/devices?filter=updates":        "101 total",
+		"/ui/devices?filter=updates&page=2": "router-101",
+		"/ui/devices/2/update-fragment":     "Update RouterOS to 7.25.1",
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		if strings.Contains(path, "filter=updates") && strings.Contains(w.Body.String(), ">router-000<") {
+			t.Fatal("filter applied after paging")
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices?filter=updates", nil))
+	for _, want := range []string{"&amp;filter=updates", `?tab=update`, "Showing devices with updates available"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatal(want)
+		}
+	}
+}
+
+func TestFirmwareOnlyConfirmationAndProgress(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordDeviceUpdateCheck(ctx, id, "7.25.1", "7.25.1", "stable", "7.25", "7.25.1", false); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices/1/update-fragment", nil))
+	if !strings.Contains(w.Body.String(), "Update RouterBOARD firmware to 7.25.1") {
+		t.Fatal(w.Body.String())
+	}
+	if err := st.SetDeviceUpdateStatus(ctx, id, "7.25.1", false); err != nil {
+		t.Fatal(err)
+	}
+	device, err := st.GetDevice(ctx, id)
+	if err != nil || device.FirmwareCurrent != "" || device.FirmwareAvailable != "" {
+		t.Fatalf("stale firmware metadata survived an OS-only result: %+v %v", device, err)
+	}
+	post := func(path string, values url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-CSRF-Token", "csrf-test")
+		r.Header.Set("HX-Request", "true")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	w = post("/ui/devices/1/update", url.Values{"target": {"7.25.1"}, "firmware_target": {"7.25.1"}, "check_config_after_update": {"1"}})
+	if !strings.Contains(w.Body.String(), "Reboot permission could not be verified") {
+		t.Fatal("missing manual activation warning: " + w.Body.String())
+	}
+	_, rest, found := strings.Cut(w.Body.String(), `name="intent" value="`)
+	if !found {
+		t.Fatal(w.Body.String())
+	}
+	intent, _, _ := strings.Cut(rest, `"`)
+	w = post("/ui/devices/1/update", url.Values{"intent": {intent}, "firmware_target": {"9.0"}})
+	if w.Header().Get("HX-Redirect") == "" {
+		t.Fatal(w.Body.String())
+	}
+	camp, err := st.GetCampaign(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if camp.FirmwareTarget != "7.25.1" || !camp.UpgradeFirmware || !camp.ManualFirmwareReboot || !camp.CheckConfigAfterUpdate {
+		t.Fatalf("confirmation lost target: %+v", camp)
+	}
+	for _, state := range []domain.CampaignState{domain.CampaignDraft, domain.CampaignCanary, domain.CampaignPaused, domain.CampaignAwaitingReboot, domain.CampaignDone} {
+		if _, err := st.SetCampaignState(ctx, 1, state); err != nil {
+			t.Fatal(err)
+		}
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/campaigns/1/devices-fragment", nil))
+		body := w.Body.String()
+		if w.Code != 200 {
+			t.Fatal(body)
+		}
+		if strings.Contains(body, `action="/ui/campaigns/1/run"`) != (state == domain.CampaignDraft) {
+			t.Fatalf("run in %s", state)
+		}
+		if strings.Contains(body, `action="/ui/campaigns/1/resume"`) != (state == domain.CampaignPaused || state == domain.CampaignAwaitingReboot) {
+			t.Fatalf("resume in %s", state)
+		}
+		if state == domain.CampaignAwaitingReboot && !strings.Contains(body, "Verify reboot and continue") {
+			t.Fatal(body)
+		}
+		if state == domain.CampaignAwaitingReboot {
+			if err := st.BeginCampaignFirmware(ctx, 1, id, "7.25.1", "7.25.1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.AcknowledgeCampaignFirmware(ctx, 1, id); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := st.AcquireCampaignLock(ctx, 1, "active-test", time.Minute); err != nil || !ok {
+				t.Fatal(err)
+			}
+			active := httptest.NewRecorder()
+			h.ServeHTTP(active, httptest.NewRequest("GET", "/ui/campaigns/1/devices-fragment", nil))
+			if !strings.Contains(active.Body.String(), "do not reboot") || strings.Contains(active.Body.String(), "Reboot this router manually") || strings.Contains(active.Body.String(), `action="/ui/campaigns/1/resume"`) {
+				t.Fatal(active.Body.String())
+			}
+			staleHeader := camp
+			staleHeader.State = domain.CampaignCanary
+			data, err := (&ui{Config: Config{Store: st}}).campaignDetailData(httptest.NewRequest("GET", "/ui/campaigns/1", nil), staleHeader)
+			if err != nil || data.CanResume || len(data.Devices) != 1 || data.Devices[0].State == string(domain.CDAwaitingReboot) {
+				t.Fatalf("stale header invited manual reboot: %+v %v", data, err)
+			}
+			if err := st.ReleaseCampaignLock(ctx, 1, "active-test"); err != nil {
+				t.Fatal(err)
+			}
+			waiting := httptest.NewRecorder()
+			h.ServeHTTP(waiting, httptest.NewRequest("GET", "/ui/campaigns/1/devices-fragment", nil))
+			if !strings.Contains(waiting.Body.String(), "Reboot this router manually") {
+				t.Fatal(waiting.Body.String())
+			}
+		}
+		if !strings.Contains(body, "Back to device") || strings.Contains(body, "Check and install RouterOS") {
+			t.Fatal(body)
+		}
+	}
+}

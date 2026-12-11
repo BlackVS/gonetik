@@ -1,0 +1,337 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+<h1>{{.Title}}</h1>
+{{if eq .Data.Tab "notifications"}}{{template "notification-settings" .}}
+{{else if eq .Data.Tab "instance"}}
+{{$u := .Data.Instance.Upgrade}}
+
+{{$b := .Data.Instance.Backup}}
+<section id="instance-backup" aria-labelledby="instance-backup-heading" data-backup-state="{{$b.Kind}}">
+<h2 id="instance-backup-heading">Whole-service backup</h2>
+<p>The scheduled backup of this whole installation is taken on the host by the backup coordinator. This card reads the state the coordinator records; it starts, retries and cancels nothing.</p>
+{{if eq $b.Kind "unconfigured"}}
+<p id="instance-backup-notice"><span class="pill pill-idle">not configured</span> This service has no coordinator state directory configured, so no backup status is shown. A host administrator sets <code>instance_backup.state_dir</code> to show it; see &ldquo;Scheduled whole-service backup&rdquo; in the deployment guide.</p>
+{{else if eq $b.Kind "missing"}}
+<p id="instance-backup-notice"><span class="pill pill-idle">status unknown</span> <span class="bad">The configured coordinator state directory does not exist on this host, or is not a directory.</span> Check <code>instance_backup.state_dir</code> and that the backup coordinator is installed.</p>
+{{else if eq $b.Kind "unreadable"}}
+<p id="instance-backup-notice"><span class="pill pill-idle">status unknown</span> <span class="bad">The service account cannot read the backup state.</span> The state directory and its state file must be readable by the service group. <code>gonetik instance backup status</code> on the host shows the exact error.</p>
+{{else if eq $b.Kind "invalid"}}
+<p id="instance-backup-notice"><span class="pill pill-idle">status unknown</span> <span class="bad">The backup state file is not a valid state file.</span> Preserve it and investigate on the host before the next scheduled run; <code>gonetik instance backup status</code> reads the same file.</p>
+{{else if eq $b.Kind "newer"}}
+<p id="instance-backup-notice"><span class="pill pill-idle">status unknown</span> <span class="bad">The backup state was written by a newer Gonetik release than this running service.</span> Restart the service on the installed release to show it.</p>
+{{else}}
+{{if eq $b.Kind "empty"}}<p id="instance-backup-notice">No whole-service backup run is recorded yet. The coordinator has not run, or it uses another state directory.</p>{{end}}
+<div class="panel instance-backup">
+<table class="kv">
+<tr><td>Status</td><td id="instance-backup-status">{{if $b.Overdue}}<span class="pill pill-bad">overdue</span> {{if $b.Success}}The last successful backup is older than the limit of {{$b.Limit}}.{{else}}No successful backup is recorded; the limit is {{$b.Limit}}.{{end}}{{else}}<span class="pill pill-ok">recent</span> The last successful backup is within the limit of {{$b.Limit}}.{{end}}</td></tr>
+<tr><td>Last success</td><td id="instance-backup-success">{{with $b.Success}}{{if .Finished}}{{.Finished}} ({{$b.SuccessAge}}){{else}}Finish time not recorded{{end}}
+{{if .Snapshot}}<div class="muted small">Snapshot <code>{{.Snapshot}}</code></div>{{end}}
+{{if .Key}}<div class="muted small">Stored as <code>{{.Key}}</code>{{if .Versions}}, {{.Versions}} version(s){{end}}</div>{{end}}
+{{if .Verified}}<div class="muted small">Verified in storage {{.Verified}}{{if .Retain}}; retained until {{.Retain}}{{end}}</div>{{end}}
+{{if .Pause}}<div class="muted small">Service paused for {{.Pause}}</div>{{end}}
+{{else}}None recorded{{end}}</td></tr>
+<tr><td>Last attempt</td><td id="instance-backup-attempt">{{with $b.Attempt}}{{if .Failed}}<span class="pill pill-bad">failed</span> in phase <strong>{{.FailedPhase}}</strong>{{if .Finished}}, {{.Finished}}{{else if .Started}}, started {{.Started}}{{end}}
+<div><span class="muted">Reason:</span> <span id="instance-backup-reason">{{if .Reason}}{{.Reason}}{{else}}not recorded{{end}}</span></div>
+<div><span class="muted">Next action:</span> <span id="instance-backup-action">{{if .Action}}{{.Action}}{{else}}not recorded{{end}}</span></div>
+{{if .Capture}}<div><span class="muted">No capture was kept:</span> <span id="instance-backup-capture">phase {{.CapturePhase}}, {{.Capture}}</span></div>{{end}}
+{{else if eq .Phase "done"}}<span class="pill pill-ok">succeeded</span>{{if .Finished}} {{.Finished}}{{end}}
+{{else}}<span class="pill pill-busy">unfinished</span> in phase <strong>{{.Phase}}</strong>{{if .Started}}, started {{.Started}}{{end}}{{end}}
+{{else}}None recorded{{end}}</td></tr>
+<tr><td>Unfinished run</td><td id="instance-backup-pending">{{with $b.Pending}}<span class="pill pill-busy">pending</span> in phase <strong>{{.Phase}}</strong>{{if .Started}}, started {{.Started}}{{end}}
+<div class="muted small">{{if .Failed}}It stopped in phase {{.FailedPhase}}. The next run of the coordinator finishes it before taking a new capture.{{else}}It is running now, or it was interrupted and the next run of the coordinator finishes it.{{end}}</div>
+{{else}}None{{end}}</td></tr>
+<tr><td>Kept failed captures</td><td id="instance-backup-retained">{{if $b.Retained}}<span class="pill pill-busy">{{len $b.Retained}} retained</span> on the host for inspection: {{range $i, $id := $b.Retained}}{{if $i}}, {{end}}<code>{{$id}}</code>{{end}}
+<div class="muted small">They can hold plaintext. Remove each one on the host once it is understood; too many of them stop new captures.</div>
+{{else}}None{{end}}</td></tr>
+<tr><td>Alerts</td><td id="instance-backup-alerts">{{with $b.Alert}}{{if .Owed}}<span class="pill pill-bad">{{len .Owed}} not delivered</span> {{range $i, $n := .Owed}}{{if $i}}; {{end}}{{$n.What}}{{if $n.At}}, {{$n.At}}{{end}}{{end}}
+<div><span class="muted">Reason:</span> <span id="instance-backup-alert-error">{{if .Error}}{{.Error}}{{else}}not recorded{{end}}</span></div>
+<div class="muted small">The coordinator sends them again on its next run or check. Repair or disable a channel that keeps failing: email and Telegram under <a href="/ui/admin?tab=notifications">Settings &rarr; Notifications</a>, the webhook in the host configuration.</div>
+{{else}}Nothing is waiting to be delivered.{{end}}
+{{if .Last}}<div class="muted small">Last notice every channel accepted: {{.Last}}, {{.LastSentAt}}</div>{{end}}
+{{else}}None recorded{{end}}</td></tr>
+{{if $b.PruneError}}<tr><td>Local archive cleanup</td><td id="instance-backup-prune"><span class="pill pill-busy">incomplete</span> {{$b.PruneError}}</td></tr>{{end}}
+</table>
+</div>
+{{end}}
+{{if ne $b.Kind "unconfigured"}}
+<p class="muted small">Read at {{$b.ReadAt}}.{{if or (eq $b.Kind "loaded") (eq $b.Kind "empty")}} Overdue compares the last successful backup with the limit a host administrator sets in <code>instance_backup.max_age</code>. The card shows no storage credentials; failure text is shown as the coordinator recorded it.{{end}}</p>
+<a class="btn" id="instance-backup-refresh" href="/ui/admin?tab=instance">Refresh backup status</a>
+{{end}}
+</section>
+<section id="gonetik-upgrade" class="instance-settings" aria-labelledby="gonetik-upgrade-heading">
+<h2 id="gonetik-upgrade-heading">Gonetik upgrades</h2>
+<p>Upgrade this service using project-signed release files. Repository access and signature trust are separate; the trusted public key is embedded in Gonetik.</p>
+{{if not $u.Unavailable}}
+<form id="upgrade-settings" method="post" action="/ui/admin/upgrade/source" hx-post="/ui/admin/upgrade/source" class="stack job-editor" data-busy="{{$u.Status.Busy}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$u.Status.Revision}}">
+<label>Repository type <select name="kind"><option value="gitea" {{if eq $u.Status.Kind "gitea"}}selected{{end}}>Gitea repository</option><option value="github" {{if eq $u.Status.Kind "github"}}selected{{end}}>Public GitHub repository</option><option value="directory" {{if eq $u.Status.Kind "directory"}}selected{{end}}>HTTPS release directory</option></select></label>
+<label>Repository URL <input type="url" name="repository" value="{{$u.Status.URL}}" placeholder="https://forge.example.com/owner/gonetik" required></label>
+<label>Read-only access token <input type="password" name="token" autocomplete="new-password" placeholder="{{if $u.Status.HasToken}}Saved; leave empty to keep{{else}}Optional for a public source{{end}}"></label>
+<label class="check"><input type="checkbox" name="clear_token" value="1"> Clear saved access token</label>
+<p class="muted small">Gitea and GitHub discover the latest stable release. A release directory contains the signed manifest and binaries for one version. Changing repositories requires entering its token or clearing the old token.</p>
+<button id="upgrade-source-save" class="btn btn-primary" {{if $u.Status.Busy}}disabled{{end}}>Save source</button>
+<p id="upgrade-unsaved" class="warn" hidden>Save or revert these changes before checking or upgrading.</p>
+</form>
+{{end}}
+{{template "instance-upgrade-status" .}}
+<p class="muted small">For a disconnected host, use <code>gonetik upgrade --offline /path/to/release</code> from a trusted administrator terminal.</p>
+</section>
+<section aria-labelledby="instance-heading" class="instance-settings">
+<h2 id="instance-heading">Gonetik address</h2>
+<p>Set the public HTTPS address operators use to open this instance. Its hostname is also used for passkeys.</p>
+<dl>
+<dt>Active public URL</dt><dd id="instance-active-url">{{if .Data.Instance.ActiveURL}}{{.Data.Instance.ActiveURL}}{{else}}Default localhost URL using the listener port{{end}}</dd>
+<dt>Host configuration at startup</dt><dd>{{if .Data.Instance.HostURL}}{{.Data.Instance.HostURL}}{{else}}Default localhost URL using the listener port{{end}}</dd>
+<dt>After next restart</dt><dd id="instance-next-url">{{if .Data.Instance.NextURL}}{{.Data.Instance.NextURL}}{{else}}Default localhost URL using the listener port{{end}}</dd>
+</dl>
+{{if .Data.Instance.Pending}}<p class="warn" role="status">Restart required to apply the saved address.</p>{{end}}
+{{if .Data.Instance.Managed}}
+<p>The host environment manages this address. A host administrator must change it.</p>
+{{else}}
+<form method="post" action="/ui/admin/instance" hx-post="/ui/admin/instance" class="stack job-editor">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{.Data.Instance.Saved.Revision}}">
+<label>Public HTTPS URL <input type="url" name="public_url" value="{{.Data.Instance.Saved.PublicURL}}" placeholder="https://gonetik.example.com" aria-describedby="instance-url-help"></label>
+<p class="muted small" id="instance-url-help">Include an optional port if needed. Leave empty to use the host configuration. Saving takes effect only after a host administrator restarts Gonetik.</p>
+<p>Prepare the DNS record and a certificate covering the new name before restarting. Existing passkeys may not work on another hostname; keep password/TOTP or independent host recovery available.</p>
+<label class="check"><input type="checkbox" name="acknowledge" value="1" required> I understand that the address changes after restart and may affect passkey login.</label>
+<button class="btn btn-primary">Save for next restart</button>
+</form>
+{{end}}
+<p class="muted">This setting does not change DNS records, certificates or the listening interface/port. Router provisioning still uses an editable source IP/CIDR.</p>
+</section>
+{{else if eq .Data.Tab "groups"}}
+<div class="admin-group-content">
+	<section class="admin-groups" aria-labelledby="groups-heading">
+		<h2 id="groups-heading">Device groups</h2>
+		{{range .Data.Groups}}
+		{{$groupID := .ID}}{{$automatic := .Automatic}}
+		<div class="panel group-card" id="group-{{.ID}}">
+			<div class="group-heading">
+				<h3>{{.Name}}</h3>{{if .Automatic}}<span class="pill pill-idle">Automatic</span>{{end}}
+				{{if .IsCanary}}<span class="pill pill-idle">Canary</span>{{end}}
+				<span class="muted">{{.Members}} {{if eq .Members 1}}member{{else}}members{{end}}</span>
+			</div>
+			{{if .Automatic}}<p class="muted">Contains devices with no explicit group memberships. Membership changes automatically when groups are assigned or removed.</p>{{end}}
+			{{if .MemberDevices}}
+			<div class="group-search" hidden>
+				<label for="group-search-{{.ID}}">Search members
+					<input type="search" id="group-search-{{.ID}}" class="group-member-search" aria-controls="group-list-{{.ID}}" placeholder="Device name">
+				</label>
+				<p class="muted small group-search-count">{{.Members}} of {{.Members}} members shown</p>
+			</div>
+			{{end}}
+			<div class="group-member-scroll" tabindex="0" role="region" aria-label="Members of {{.Name}}">
+			<ul class="group-member-list" id="group-list-{{.ID}}" aria-label="Members of {{.Name}}">
+				{{range .MemberDevices}}
+				<li>
+					<a href="/ui/devices/{{.ID}}">{{.Name}}</a>
+					{{if not $automatic}}<form method="post" action="/ui/admin/groups/{{$groupID}}/members/remove" hx-post="/ui/admin/groups/{{$groupID}}/members/remove" hx-target="#modal" hx-disabled-elt="find button">
+						<input type="hidden" name="csrf" value="{{$csrf}}">
+						<input type="hidden" name="device_id" value="{{.ID}}">
+						<button class="btn btn-sm" aria-label="Remove {{.Name}} from group">Remove from group</button>
+					</form>{{end}}
+				</li>
+				{{else}}<li class="muted">No members.</li>{{end}}
+			</ul>
+			<p class="muted group-no-match" hidden>No matching members.</p>
+			</div>
+			{{if not .Automatic}}<div class="group-controls">
+				<form method="post" action="/ui/admin/groups/{{.ID}}/members" class="group-members">
+					<input type="hidden" name="csrf" value="{{$csrf}}">
+					<label for="group-device-{{.ID}}">Add device
+						<select id="group-device-{{.ID}}" name="device" required{{if not .AvailableDevices}} disabled{{end}}>
+							{{if .AvailableDevices}}<option value="" selected disabled>Choose a device</option>
+							{{range .AvailableDevices}}<option value="{{.}}">{{.}}</option>{{end}}
+							{{else}}<option value="">{{if $.Data.Devices}}All devices are members{{else}}No devices available{{end}}</option>{{end}}
+						</select>
+					</label>
+					<button class="btn"{{if not .AvailableDevices}} disabled{{end}}>Add</button>
+				</form>
+			</div>{{end}}
+		</div>
+		{{else}}<p class="muted">No groups.</p>{{end}}
+		<div class="group-management">
+		<h3>Manage groups</h3>
+		<form method="post" action="/ui/admin/groups" class="group-create">
+			<input type="hidden" name="csrf" value="{{$csrf}}">
+			<input name="name" placeholder="group name" aria-label="Group name" required>
+			<label class="check"><input type="checkbox" name="canary" value="1"> Canary</label>
+			<button class="btn btn-primary">Create group</button>
+		</form>
+		<form method="post" action="/ui/admin/groups/delete" hx-post="/ui/admin/groups/delete" hx-target="#modal" hx-disabled-elt="find button" class="group-delete">
+			<input type="hidden" name="csrf" value="{{$csrf}}">
+			<label for="delete-group">Empty group to delete
+				<select id="delete-group" name="group_id" required{{if not .Data.HasEmptyGroup}} disabled{{end}}>
+					<option value="" selected disabled>{{if .Data.HasEmptyGroup}}Choose an empty group{{else}}No empty groups{{end}}</option>
+					{{range .Data.Groups}}{{if not .Automatic}}<option value="{{.ID}}"{{if .Members}} disabled{{end}}>{{.Name}}{{if .Members}} (has members){{end}}</option>{{end}}{{end}}
+				</select>
+			</label>
+			<button class="btn btn-danger"{{if not .Data.HasEmptyGroup}} disabled{{end}}>Delete group</button>
+		</form>
+		<p class="muted small">Remove all members before deleting a group. Removing membership keeps the device and its backups.</p>
+		</div>
+	</section>
+</div>
+{{else if eq .Data.Tab "access"}}
+{{with .Data.NewToken}}
+<div class="banner banner-ok">
+	New token (shown once — copy it now): <code class="mono">{{.}}</code>
+</div>
+{{end}}
+
+<div class="access-sections">
+	<section>
+		<h2>Gonetik API tokens</h2>
+		<p class="muted">Optional access for integrations calling Gonetik's HTTP API. These are not RouterOS API credentials. Normal web sign-in and scheduled jobs do not need them.</p>
+		<div class="table-wrap" tabindex="0" role="region" aria-label="API tokens">
+		<table class="grid">
+			<thead><tr><th>Name</th><th>Scopes</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+			<tbody>
+			{{range .Data.Tokens}}
+				<tr>
+					<td>{{.Name}}</td><td>{{join .Scopes ", "}}</td>
+					<td class="muted">{{if .ExpiresAt.IsZero}}never{{else}}{{fmtTime .ExpiresAt}}{{end}}</td>
+					<td class="muted">{{since .LastUsed}}</td>
+					<td class="col-action"><form method="post" action="/ui/admin/tokens/{{.Name}}/revoke" hx-post="/ui/admin/tokens/{{.Name}}/revoke" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger">Revoke</button></form></td>
+				</tr>
+			{{else}}<tr><td colspan="5" class="muted">No tokens.</td></tr>{{end}}
+			</tbody>
+		</table>
+		</div>
+		<form method="post" action="/ui/admin/tokens" class="inline-form">
+			<input type="hidden" name="csrf" value="{{$csrf}}">
+			<input name="name" placeholder="name" required>
+			<select name="scopes" aria-label="Token permissions">
+				<option value="read">Read-only</option>
+				<option value="admin">Administrator (read and change)</option>
+			</select>
+			<input name="expires" placeholder="720h (blank=never)">
+			<button class="btn btn-primary">Mint token</button>
+		</form>
+	</section>
+	<section>
+		<h2>Authentication <span class="muted small">(managed on the host)</span></h2>
+		<h3>Roles</h3>
+		<div class="table-wrap" tabindex="0" role="region" aria-label="Role requirements">
+		<table class="grid">
+			<thead><tr><th>Role</th><th>Access</th><th>2FA</th></tr></thead>
+			<tbody>
+				<tr><td>admin</td><td>Administrator</td><td>{{if or (eq .Data.Require2FA "admins") (eq .Data.Require2FA "all")}}<span role="img" class="ok" title="Required" aria-label="Required">&#10003;</span>{{else}}<span role="img" class="muted" title="Not required" aria-label="Not required">&#10007;</span>{{end}}</td></tr>
+				<tr><td>read</td><td>Read-only</td><td>{{if eq .Data.Require2FA "all"}}<span role="img" class="ok" title="Required" aria-label="Required">&#10003;</span>{{else}}<span role="img" class="muted" title="Not required" aria-label="Not required">&#10007;</span>{{end}}</td></tr>
+			</tbody>
+		</table>
+		</div>
+		<p class="muted small">The requirement applies to web sign-in. An enrolled TOTP authenticator or passkey satisfies it; API tokens are unaffected.</p>
+		<h3>Users</h3>
+		<div class="table-wrap" tabindex="0" role="region" aria-label="User accounts">
+		<table class="grid">
+			<thead><tr><th>User</th><th>Role</th><th>Enrolled TOTP / passkey</th><th>Last login</th></tr></thead>
+			<tbody>
+			{{range .Data.Users}}
+				<tr>
+					<td>{{.Name}}{{if .Disabled}} <span class="pill pill-idle">disabled</span>{{end}}</td>
+					<td>{{.Role}}</td>
+					<td>{{if eq .TwoFA "none"}}<span class="pill pill-idle">none</span>{{else}}<span class="pill pill-ok">{{.TwoFA}}</span>{{end}}</td>
+					<td class="muted">{{fmtTime .LastLogin}}</td>
+				</tr>
+			{{else}}<tr><td colspan="4" class="muted">No user accounts. Create one with <code>gonetik user add</code>.</td></tr>{{end}}
+			</tbody>
+		</table>
+		</div>
+		<p class="muted small">Enrollment shows what each user has configured, not whether their role requires it. Accounts and role requirements are managed on the host.</p>
+
+	</section>
+	<section>
+		<h2>Router SSH credentials</h2>
+		<p class="muted">Saved access used by Gonetik to connect to routers. Set up new router access when adding a device in <a href="/ui/devices">Devices</a>.</p>
+		<div class="table-wrap" tabindex="0" role="region" aria-label="Router SSH credentials">
+		<table class="grid">
+			<thead><tr><th>Name</th><th>Username</th><th>Devices</th><th></th></tr></thead>
+			<tbody>
+			{{range .Data.Credentials}}
+				<tr>
+					<td>{{.Name}}</td><td>{{.Username}}</td><td>{{.Devices}}</td>
+					<td class="col-action"><form method="post" action="/ui/admin/credentials/{{.ID}}/delete" hx-post="/ui/admin/credentials/{{.ID}}/delete" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger"{{if .Devices}} disabled title="in use"{{end}}>Delete</button></form></td>
+				</tr>
+			{{else}}<tr><td colspan="4" class="muted">No credentials.</td></tr>{{end}}
+			</tbody>
+		</table>
+		</div>
+	</section>
+</div>
+{{else}}
+<div class="cols">
+	<section aria-labelledby="retention-heading">
+		<h2 id="retention-heading">Retention policy</h2>
+		<p><a class="btn" href="/ui/admin/retention">Configure retention draft and preview</a></p>
+		{{if hasCapability "storage.s3"}}<p><a class="btn" href="/ui/admin/s3">External backup storage</a></p>{{end}}
+		{{with .Data.SelectedRetention}}
+		<h3 id="retention-mode">Active policy: {{if eq .Mode "calendar"}}calendar{{else}}legacy configuration{{end}}</h3>
+		{{if eq .Mode "calendar"}}
+		<p class="muted small">Scheduled cleanup uses the selected copy of draft revision {{.DraftRevision}} for text and binary backups. Editing the draft does not change this policy.</p>
+		<div class="panel" id="calendar-retention-summary">
+		<table class="kv">
+			<tr><td>Keep last</td><td>{{.Policy.KeepLast}}</td></tr>
+			<tr><td>Weekly</td><td>{{.Policy.Weekly}}</td></tr>
+			<tr><td>Monthly</td><td>{{.Policy.Monthly}}</td></tr>
+			<tr><td>Yearly</td><td>{{.Policy.Yearly}}</td></tr>
+			<tr><td>Timezone</td><td>{{.Policy.Timezone}}</td></tr>
+		</table>
+		</div>
+		<p class="muted small">Zero disables a rule. All four counts at zero keep everything. Counts are not a hard total cap.</p>
+		<h3>Legacy backup settings (inactive)</h3>
+		{{else}}<p class="muted small">Scheduled cleanup uses these configured age and copy limits.</p>{{end}}
+		<div class="panel">
+		<table class="kv">
+			<tr><td>Changed snapshots</td><td>{{$.Data.Retention.ChangedDays}} days</td></tr>
+			<tr><td>Unchanged snapshots</td><td>{{$.Data.Retention.UnchangedDays}} days</td></tr>
+			<tr><td>Binary backups</td><td>{{$.Data.Retention.BinaryDays}} days, keep last {{$.Data.Retention.BinaryKeepLast}}</td></tr>
+		</table>
+		</div>
+		{{else}}<p class="bad" id="retention-unavailable">Could not load the active backup policy. Reload this page to try again.</p>{{end}}
+		<p class="muted small">Audit log retention is separate: {{.Data.Retention.AuditDays}} days, managed on the host.</p>
+	</section>
+</div>
+{{end}}
+{{end}}
+
+{{define "instance-upgrade-status"}}
+{{$u := .Data.Instance.Upgrade}}{{$s := $u.Status}}
+<div id="instance-upgrade-status" class="stack" data-busy="{{if or $s.Busy $u.Unavailable}}true{{else}}false{{end}}" data-upgrade-phase="{{$s.Phase}}" {{if $u.Watch}}hx-get="/ui/admin/upgrade/status?watch=1" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
+<p>Installed version: <strong>{{$u.Version}}</strong></p>
+{{if $u.Unavailable}}
+<p class="warn">{{$u.Unavailable}}</p>
+{{if $u.Watch}}<p>Waiting for the service to return. This page will retry.</p>{{else}}<p>A host administrator can enable the local helper with <code>gonetik upgrade enable-web</code> after installing a build with the project verification key.</p>{{end}}
+{{else}}
+<p>Status: <span class="pill {{pill $s.Phase}}">{{if $s.Phase}}{{$s.Phase}}{{else}}Not checked{{end}}</span></p>
+{{if $s.Error}}<p class="bad">{{$s.Error}}</p>{{end}}
+{{if $s.Busy}}<p>Working. The page will reconnect after the service restart; do not submit another upgrade.</p>{{end}}
+{{with $s.Operation}}
+<p class="muted small">Last maintenance result: {{.Version}} — {{.Phase}}.{{if .Finished}} Finished {{fmtTime .Finished}}.{{end}}</p>
+{{if eq .Phase "recovery_required"}}<p class="bad">Administrator recovery is required on the host. The rollback copy is retained; no automatic state restore was attempted.</p>{{end}}
+{{end}}
+<form class="upgrade-saved-action" method="post" action="/ui/admin/upgrade/check" hx-post="/ui/admin/upgrade/check" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$s.Revision}}">
+<label>Target version <input name="target" placeholder="Latest stable release"></label>
+<label>Target edition <select name="edition"><option value="">Installed edition</option><option value="community">Community</option><option value="home">Home</option><option value="pro">Pro</option><option value="full">Legacy full bridge</option></select></label>
+<label class="check"><input type="checkbox" name="convert_home" value="1"> Preview an explicit Pro to Home conversion</label>
+<p class="muted small">The selected edition must match the signed release. GitHub sources are public and use no token. Checking only prepares a preview; conversion needs a separate confirmation.</p>
+<button class="btn" data-saved-enabled="{{and $s.Configured (not $s.Busy)}}" {{if or (not $s.Configured) $s.Busy}}disabled{{end}}>Check for upgrade</button>
+</form>
+{{with $s.Preview}}
+<div class="stack"><p><strong>{{.Installed}} → {{.Candidate.Release.Version}}</strong></p><p>{{.Candidate.Release.Notes}}</p><p class="muted small">Project signature and binary SHA-256 verified.</p>
+{{with .Candidate.Transition}}
+<p><strong>Edition: {{.From}} → {{.To}}</strong>. Compiled identity and supported database schema verified.</p>
+{{if and (eq .From "pro") (eq .To "home")}}
+<p class="warn">Home conversion suspends {{len .SuspendedSchedules}} Pro schedules, {{.StorageMonitors}} storage checks, {{.PendingWebhook}} pending webhook deliveries and {{.PendingStorage}} pending storage alerts. History, credentials and backups remain. Returning to Pro does not resume this work automatically.</p>
+{{if .SuspendedSchedules}}<details><summary>Schedules to suspend</summary><ul>{{range .SuspendedSchedules}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+{{end}}{{end}}</div>
+<form class="upgrade-saved-action" method="post" action="/ui/admin/upgrade/apply" hx-post="/ui/admin/upgrade/apply" hx-target="#modal" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="preview" value="{{.ID}}">
+<button class="btn btn-warn" data-saved-enabled="true">Upgrade Gonetik to {{.Candidate.Release.Version}}</button>
+</form>
+{{end}}
+{{end}}
+<a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a>
+</div>
+{{end}}

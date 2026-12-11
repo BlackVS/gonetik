@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="page-head"><h1>Run #{{.Data.Run.ID}}</h1><a class="btn" href="/ui/jobs?run={{.Data.Run.ID}}">Back to run history</a></div>
+<div class="panel run-details">
+<table class="kv">
+<tr><td>Kind</td><td>{{.Data.Run.Kind}}</td></tr>
+<tr><td>Device</td><td>{{if eq .Data.Run.Kind "security_refresh"}}Public Security sources{{else if eq .Data.Run.Kind "report"}}Fleet report{{else if .Data.DeviceName}}<a href="/ui/devices/{{.Data.Run.DeviceID}}">{{.Data.DeviceName}}</a>{{else}}Unavailable{{end}}</td></tr>
+<tr><td>State</td><td><span class="{{pill (printf "%s" .Data.Run.State)}}">{{.Data.Run.State}}</span></td></tr>
+<tr><td>Attempts started</td><td>{{.Data.Run.Attempt}}</td></tr>
+<tr><td>Job</td><td>{{if .Data.Run.DefinitionID}}<a href="/ui/jobs#job-{{.Data.Run.DefinitionID}}">Job #{{.Data.Run.DefinitionID}}</a>{{else}}Ad hoc or deleted job{{end}}</td></tr>
+<tr><td>Queued</td><td>{{.Data.Run.QueuedAt.Format "2006-01-02 15:04:05 Z07:00"}}</td></tr>
+<tr><td>Last started</td><td>{{if .Data.Run.StartedAt.IsZero}}No start time recorded{{else}}{{.Data.Run.StartedAt.Format "2006-01-02 15:04:05 Z07:00"}}{{end}}</td></tr>
+<tr><td>Finished</td><td>{{if .Data.Run.FinishedAt.IsZero}}Not finished{{else}}{{.Data.Run.FinishedAt.Format "2006-01-02 15:04:05 Z07:00"}}{{end}}</td></tr>
+{{if and (eq .Data.Run.State "queued") (not .Data.Run.NextAttempt.IsZero)}}<tr><td>Next retry</td><td>{{.Data.Run.NextAttempt.Format "2006-01-02 15:04:05 Z07:00"}}</td></tr>{{end}}
+</table>
+</div>
+{{if or (eq .Data.Run.Kind "security_check") (eq .Data.Run.Kind "security_refresh")}}
+<h2>Security check result</h2>
+{{if .Data.Run.Output}}<pre class="conf run-error">{{.Data.Run.Output}}</pre>{{else}}<p>No completed result yet.</p>{{end}}
+<a class="btn" href="/ui/security#public-sources">Back to Security sources</a>
+{{end}}
+<h2>Last recorded error</h2>
+{{if and (eq .Data.Run.Kind "report") .Data.Run.Output}}<p class="notice">{{.Data.Run.Output}}</p>{{end}}
+{{if .Data.Run.Error}}<pre id="run-error" class="conf run-error">{{.Data.Run.Error}}</pre>{{else}}<p id="run-error" class="muted">No error recorded.</p>{{end}}
+<p class="muted small">The error can belong to an earlier attempt while a retry is queued. This page reads saved run records; it does not contact the router or start a job.</p>
+<a class="btn" href="/ui/jobs/runs/{{.Data.Run.ID}}">Refresh details</a>
+{{end}}

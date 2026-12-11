@@ -1,0 +1,24 @@
+{{define "content"}}
+<div class="page-head"><h1>Config checks: {{.Data.Device.Name}}</h1><div class="btn-row"><a class="btn" href="{{.Data.BackURL}}">Back to Config checks</a><a class="btn" href="/ui/devices/{{.Data.Device.ID}}">Device</a></div></div>
+{{if .Data.Stale}}<p class="banner banner-error">The last assessment is historical or incomplete. Its findings remain below, but they do not establish the current configuration status.</p>{{end}}
+{{if not .Data.CheckedAt.IsZero}}<p>Evaluated {{fmtTime .Data.CheckedAt}} for RouterOS <strong>{{.Data.OSVersion}}</strong>. Snapshot captured {{fmtTime .Data.SnapshotTakenAt}}{{if not .Data.SnapshotCheckedAt.IsZero}}, last collected {{fmtTime .Data.SnapshotCheckedAt}}{{end}}.</p>{{end}}
+<p>Current recorded RouterOS: <strong>{{if .Data.Device.OSVersion}}{{.Data.Device.OSVersion}}{{else}}Unknown{{end}}</strong>. Latest collected configuration: <strong>{{if .Data.CapturedVersion}}{{.Data.CapturedVersion}}{{else}}Unknown{{end}}</strong>.</p>
+{{if .Data.AttemptMessage}}<p class="banner">Latest unsuccessful refresh: {{fmtTime .Data.AttemptAt}}. {{.Data.AttemptMessage}}</p>{{end}}
+{{if not .Data.CanCheck}}<p class="banner">A configuration backup matching the current recorded RouterOS version is required. {{if .Admin}}If inventory is unknown, open Device and use Check now first. Create a configuration backup, or wait for a matching scheduled collection in <a href="/ui/jobs">Tasks / Jobs</a>.{{else}}Ask an administrator to refresh inventory and collect a matching configuration backup.{{end}} Successful collection runs Config checks automatically.</p>{{end}}
+<p>This page reads a saved assessment; it does not contact the router or run checks. <a href="/ui/jobs">Tasks / Jobs</a> runs scheduled Config audit jobs. A new backup is needed to assess current router settings.</p>
+{{if .Data.Stale}}
+<section class="panel config-check-recovery" aria-labelledby="config-check-recovery-title">
+<h2 id="config-check-recovery-title">How to refresh this assessment</h2>
+{{if .Admin}}
+<p>If only the assessment is outdated, choose <strong>Check now</strong>. This also updates older saved warnings that do not yet name an export mode.</p>
+<p>If a warning names a <strong>plain</strong> or <strong>sensitive</strong> backup, open <a href="/ui/jobs">Tasks / Jobs</a>, find a <strong>config_backup</strong> job, and choose <strong>Edit</strong> to inspect its export mode and saved targets. Use a job with the requested mode that includes this router, or create one with <strong>New job</strong>.</p>
+<p>When a fresh backup is needed, use <strong>Run now</strong> on the matching backup job and wait for success in run history. If it fails, inspect its <strong>Details</strong>. Successful text collection runs Config checks automatically. Then return here and choose <strong>Refresh result</strong>. Refreshing this page alone does not collect a backup or run a check.</p>
+{{else}}
+<p>Ask an administrator to run Config checks for this router and collect a fresh backup if needed. Share the router name. If a snapshot number or warning is shown, include those details and any named export mode; no configuration contents are needed. Use <strong>Refresh result</strong> after they finish.</p>
+{{end}}
+</section>
+{{end}}
+<div class="btn-row config-check-actions">{{if .Admin}}<form method="post" action="{{.Data.ActionURL}}" hx-post="{{.Data.ActionURL}}" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{.CSRF}}">{{range $key, $values := .Data.Context}}{{if or (eq $key "filter") (eq $key "q") (eq $key "page")}}<input type="hidden" name="{{$key}}" value="{{index $values 0}}">{{end}}{{end}}<button class="btn" {{if not .Data.CanCheck}}disabled{{end}}>Check now</button></form>{{end}}<a class="btn" href="{{.Data.PageURL}}">Refresh result</a></div>
+{{if .Admin}}<p><a class="btn" href="/ui/devices/{{.Data.Device.ID}}">Open device to create a config backup</a></p>{{end}}
+{{template "audit-tab" .}}
+{{end}}

@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Audit log</h1>
+<form method="get" action="/ui/audit" class="inline-form">
+	<label>Actor <input name="actor" value="{{.Data.Filter.Actor}}"></label>
+	<label>Action <input name="action" value="{{.Data.Filter.Action}}"></label>
+	<label>Since <input name="since" value="{{.Data.Since}}" placeholder="24h"></label>
+	<button class="btn">Filter</button>
+	<input class="table-filter" data-table="#w-audit table" placeholder="Filter this page…" aria-label="Filter audit rows">
+</form>
+<div class="table-wrap widget" id="w-audit" tabindex="0" role="region" aria-label="Audit log">
+<table class="grid">
+	<thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Device</th><th>Detail</th></tr></thead>
+	<tbody>
+	{{range .Data.Entries}}
+		<tr>
+			<td class="muted">{{fmtTime .At}}</td>
+			<td>{{.Actor}}</td>
+			<td>{{.Action}}{{if .Mutating}} <span class="pill pill-busy">mut</span>{{end}}</td>
+			<td class="muted">{{if .DeviceID}}{{.DeviceID}}{{end}}</td>
+			<td class="mono small">{{.Detail}}</td>
+		</tr>
+	{{else}}<tr><td colspan="5" class="muted">No audit entries.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{template "pager" .Data.Pager}}
+{{end}}

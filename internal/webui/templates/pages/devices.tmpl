@@ -1,0 +1,72 @@
+{{define "content"}}
+{{$s := .Data.Sort}}
+<div class="page-head">
+	<h1>Devices</h1>
+	{{if .Admin}}<button class="btn btn-primary" data-open-dialog="add-device">Add device</button>{{end}}
+</div>
+
+<div class="inline-form">
+	<input class="table-filter" data-table="#devices-table" placeholder="Filter…" aria-label="Filter device rows">
+</div>
+
+{{with .Data.Filter}}<p>Showing {{if eq . "updates"}}devices with updates available{{else}}{{.}} devices{{end}}. <a href="/ui/devices">Show all devices</a></p>{{end}}
+<p class="muted">Status reflects the latest recorded check for each device.</p>
+
+<div class="table-wrap widget" id="w-devices" tabindex="0" role="region" aria-label="Device fleet">
+<table class="grid" id="devices-table" hx-get="/ui/devices{{with .Data.Pager.Query}}?{{.}}{{end}}" hx-trigger="sse:device.status" hx-select="table.grid tbody" hx-target="find tbody" hx-swap="outerHTML">
+	<thead><tr>
+		<th{{with (index $s "name").Aria}} aria-sort="{{.}}"{{end}}><a href="{{(index $s "name").URL}}">Name<span class="sort-ind" aria-hidden="true">{{(index $s "name").Ind}}</span></a></th>
+		<th>Address</th>
+		<th{{with (index $s "status").Aria}} aria-sort="{{.}}"{{end}}><a href="{{(index $s "status").URL}}">Status<span class="sort-ind" aria-hidden="true">{{(index $s "status").Ind}}</span></a></th>
+		<th{{with (index $s "version").Aria}} aria-sort="{{.}}"{{end}}><a href="{{(index $s "version").URL}}">Version<span class="sort-ind" aria-hidden="true">{{(index $s "version").Ind}}</span></a></th>
+		<th>Board</th>
+		<th>Tags</th>
+		<th{{with (index $s "last_seen").Aria}} aria-sort="{{.}}"{{end}}><a href="{{(index $s "last_seen").URL}}">Last successful check<span class="sort-ind" aria-hidden="true">{{(index $s "last_seen").Ind}}</span></a></th>
+	</tr></thead>
+	<tbody>
+	{{range .Data.Devices}}
+		<tr data-href="/ui/devices/{{.ID}}" class="clickable">
+			<td><a href="/ui/devices/{{.ID}}">{{.Name}}</a></td>
+			<td class="mono">{{.Address}}:{{.Port}}</td>
+			<td><span class="{{pill (printf "%s" .Status)}}">{{.Status}}</span></td>
+			<td>{{.OSVersion}}{{if osUpdateAvailable .}} <a class="pill pill-busy" href="/ui/devices/{{.ID}}?tab=update">Update</a>{{end}}</td>
+			<td class="muted">{{.Board}}</td>
+			<td>{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</td>
+			<td class="muted">{{since .LastSeen}}</td>
+		</tr>
+	{{else}}<tr><td colspan="7" class="muted">No devices. {{if .Admin}}Add one to get started.{{end}}</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{template "pager" .Data.Pager}}
+
+{{if .Admin}}
+<dialog id="add-device">
+	<form method="post" action="/ui/devices" class="stack setup-form">
+		<h3>Add device</h3>
+		<input type="hidden" name="csrf" value="{{.CSRF}}">
+		<label>Name <input name="name" required></label>
+		<label>Address <input name="address" required placeholder="10.0.0.1"></label>
+		<label>SSH port <input name="port" type="number" value="22"></label>
+		<p class="muted"><strong>Router access prerequisites:</strong> Check that SSH is enabled in <code>/ip service</code>, its allowed addresses include Gonetik's source IP, and <code>/ip firewall filter</code> rules allow SSH from Gonetik to this router on the selected port. The provisioning script leaves these service and firewall settings unchanged.</p>
+		<label>Tags <input name="tags" placeholder="edge, lab"></label>
+        <fieldset class="device-group-picker"><legend>Groups (optional)</legend><p class="muted">With no selection, the device belongs to the automatic Default group.</p>
+        {{range .Data.Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.ID}}"> {{.Name}}</label>
+        {{else}}<p class="muted">No explicit groups yet. Create groups in Admin.</p>{{end}}
+        </fieldset>
+		<fieldset><legend>Credential (optional)</legend>
+			<label>Username <input name="username" value="gonetik-backup" autocomplete="off"></label>
+			<p class="muted">Use the suggested username or change it. To add a device without credentials, clear the username.</p>
+			<label class="check"><input type="checkbox" name="generate_key" value="1"> Generate SSH key for a new RouterOS 7 Gonetik account</label>
+			<p class="muted">Enter a dedicated username and leave password and private key empty. The private key stays encrypted in Gonetik; the next page provides the router setup script.</p>
+			<label>Password <input name="password" type="password" autocomplete="off"></label>
+			<label>or private key (PEM) <textarea name="key_pem" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
+		</fieldset>
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			<button type="submit" class="btn btn-primary">Add</button>
+		</div>
+	</form>
+</dialog>
+{{end}}
+{{end}}

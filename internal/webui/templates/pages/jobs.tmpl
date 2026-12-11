@@ -1,0 +1,61 @@
+{{define "content"}}
+{{$admin := .Admin}}{{$csrf := .CSRF}}
+<div class="page-head">
+	<h1>Scheduled jobs</h1>
+	{{if $admin}}<div class="btn-row">{{template "new-report-button" .}}<button class="btn btn-primary" data-open-dialog="new-job">New job</button></div>{{end}}
+</div>
+<p class="muted small">Cron schedules use the server timezone, currently <strong>{{scheduleTimezone}}</strong>, unless the expression specifies <code>CRON_TZ</code>. They do not use your browser's timezone.</p>
+{{if $admin}}<p class="muted small">Run now uses the saved targets and options, even when disabled, without changing the schedule. Successful backups count toward this job's coverage.</p>{{end}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scheduled jobs">
+<table class="grid">
+	<thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Cron</th><th>State</th>{{if $admin}}<th></th>{{end}}</tr></thead>
+	<tbody>
+	{{range .Data.Defs}}
+		<tr id="job-{{.ID}}">
+			<td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Kind}}</td><td class="mono job-cron">{{.CronExpr}}</td>
+			<td><span class="{{if .Enabled}}pill pill-ok{{else}}pill pill-idle{{end}}">{{if not (jobAvailable .Kind)}}suspended{{else if .Enabled}}enabled{{else}}disabled{{end}}</span></td>
+			{{if $admin}}<td class="btn-row col-action">{{if jobAvailable .Kind}}
+<a class="btn btn-sm" href="/ui/jobs/{{.ID}}/edit">Edit</a>
+				<form method="post" action="/ui/jobs/{{.ID}}/run" hx-post="/ui/jobs/{{.ID}}/run" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm">{{if eq .Kind "report"}}Send report now{{else}}Run now{{end}}</button></form>
+				<form method="post" action="/ui/jobs/{{.ID}}/toggle" hx-post="/ui/jobs/{{.ID}}/toggle" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="enabled" value="{{if .Enabled}}false{{else}}true{{end}}"><button class="btn btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button></form>
+				<form method="post" action="/ui/jobs/{{.ID}}/delete" hx-post="/ui/jobs/{{.ID}}/delete" hx-target="#modal"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger">Delete</button></form>
+			{{else}}<span class="pill pill-idle">Suspended — module unavailable</span>{{end}}</td>{{end}}
+		</tr>
+	{{else}}<tr><td colspan="6" class="muted">No scheduled jobs.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+
+<div class="inline-form">
+	<input class="table-filter" data-table="#w-jobs-runs table" placeholder="Filter runs…" aria-label="Filter run rows">
+</div>
+<section id="run-history" hx-get="/ui/runs-fragment?page={{.Data.RunsPager.Page}}{{if .Data.Failed24h}}&amp;filter=failed24h{{end}}" hx-trigger="sse:run.finished, sse:run.started" hx-swap="innerHTML">
+	{{template "runs-table" .}}
+</section>
+
+{{if $admin}}
+{{template "new-report" .}}
+<dialog class="modal" id="new-job">
+	<form method="post" action="/ui/jobs" class="stack target-form">
+		<h3>New scheduled job</h3>
+		<input type="hidden" name="csrf" value="{{$csrf}}">
+		<label>Name <input name="name" required></label>
+		<label>Kind <select name="kind">{{range .Data.Kinds}}<option value="{{.}}">{{if eq . "security_check"}}Security check (public feeds and stored evidence){{else if eq . "config_audit"}}Config audit (stored configuration){{else}}{{.}}{{end}}</option>{{end}}</select></label>
+		<div id="new-job-export-mode">
+			<label>Export mode <select name="sensitive"><option value="false">Plain configuration</option><option value="true">Include sensitive configuration</option></select></label>
+			<p class="muted small">For configuration backups only. Sensitive exports include secrets. Once this job has run history, its export mode is fixed.</p>
+		</div>
+		<label>Cron <input name="cron" required placeholder="0 2 * * *" aria-describedby="new-job-cron-hint"></label>
+		<p id="new-job-cron-hint" class="muted small">Server timezone: {{scheduleTimezone}} currently. Fields: minute, hour, day of month, month, day of week (0 = Sunday). Use <code>CRON_TZ=UTC</code> before the expression to explicitly select UTC.</p>
+		<label>Target devices <input name="devices" placeholder="device names, comma-separated"></label>
+		<label>Target tags <input name="tags"></label>
+        {{template "target-group-picker" .Data.Groups}}
+        <p class="muted small">Targets are combined: devices matching any selected device, tag or group are included. Leave all targets empty to select every device.</p>
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			<button type="submit" class="btn btn-primary">Create</button>
+		</div>
+	</form>
+</dialog>
+{{end}}
+{{end}}

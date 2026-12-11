@@ -1,0 +1,321 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+{{$d := .Data}}
+{{if eq $d.Mode "list"}}
+<p>Browse committed portable-archive imports. Prepare and commit an archive with <code>gonetik backup recovery</code> on the host using your separately saved recovery identity.</p>
+<div class="table-wrap widget recovery-evidence" id="recovery-list" tabindex="0" role="region" aria-label="Recovered collections">
+<table class="grid">
+<thead>
+<tr>
+<th>Collection</th>
+<th>Imported (UTC)</th>
+<th>Devices</th>
+<th>Artifacts</th>
+<th>Protection</th>
+</tr>
+</thead>
+<tbody>
+{{range $d.Rows}}
+<tr>
+<td>
+<a href="/ui/recovery/{{.ID}}?list_page={{$d.ListPage}}">{{.FirstDeviceName}}</a>
+<br>
+<small>
+<code>{{.ID}}</code>
+</small>
+</td>
+<td>{{.CreatedAt}}</td>
+<td>{{.Devices}}</td>
+<td>{{.Artifacts}}</td>
+<td>
+{{if .Protected}}Protected{{else}}Unprotected{{end}}</td>
+</tr>
+{{else}}
+<tr>
+<td colspan="5">No committed recovery collections.</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{template "pager" $d.Pager}}
+{{else}}
+<p>
+<a class="btn" href="{{$d.Back}}">
+{{if or (eq $d.Mode "detail") (eq $d.Mode "devices")}}Back to recovery collections{{else}}Back to collection{{end}}</a>
+</p>
+{{if or (eq $d.Mode "detail") (eq $d.Mode "devices")}}
+<section class="panel recovery-evidence">
+<table class="kv">
+<tr>
+<th>Collection</th>
+<td>
+<code>{{$d.Collection.Operation.ID}}</code>
+</td>
+</tr>
+<tr>
+<th>Archive SHA-256</th>
+<td>
+<code>{{$d.Collection.Operation.ArchiveDigest}}</code>
+</td>
+</tr>
+<tr>
+<th>Format / generation / revision</th>
+<td>{{$d.Collection.Catalog.Format}} / {{$d.Collection.Operation.Generation}} / {{$d.Collection.Operation.Revision}}</td>
+</tr>
+<tr>
+<th>Protection</th>
+<td>
+{{if $d.Collection.Operation.Protected}}Protected{{else}}Unprotected{{end}}</td>
+</tr>
+</table>
+</section>
+<div class="btn-row">
+<a class="btn" href="/ui/recovery/{{$d.Collection.Operation.ID}}?list_page={{$d.ListPage}}">Artifacts</a>
+<a class="btn" href="/ui/recovery/{{$d.Collection.Operation.ID}}?tab=devices&amp;list_page={{$d.ListPage}}">Device associations</a>
+<form method="post" action="/ui/recovery/{{$d.Collection.Operation.ID}}/{{if $d.Collection.Operation.Protected}}unprotect{{else}}protect{{end}}" hx-post="/ui/recovery/{{$d.Collection.Operation.ID}}/{{if $d.Collection.Operation.Protected}}unprotect{{else}}protect{{end}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{$d.Collection.Operation.Revision}}">
+<input type="hidden" name="page" value="{{$d.CollectionPage}}">
+<input type="hidden" name="list_page" value="{{$d.ListPage}}">
+<input type="hidden" name="tab" value="{{if eq $d.Mode "devices"}}devices{{end}}">
+<button class="btn">
+{{if $d.Collection.Operation.Protected}}Remove protection{{else}}Protect collection{{end}}</button>
+</form>
+{{if not $d.Collection.Operation.Protected}}
+<form method="post" action="/ui/recovery/{{$d.Collection.Operation.ID}}/delete" hx-post="/ui/recovery/{{$d.Collection.Operation.ID}}/delete">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{$d.Collection.Operation.Revision}}">
+<input type="hidden" name="list_page" value="{{$d.ListPage}}">
+<button class="btn btn-danger">Delete collection</button>
+</form>
+{{end}}
+</div>
+{{if eq $d.Mode "devices"}}
+<div class="table-wrap widget recovery-evidence" id="recovery-devices" tabindex="0" role="region" aria-label="Recovered devices">
+<table class="grid">
+<thead>
+<tr>
+<th>Original device</th>
+<th>Address</th>
+<th>Model / RouterOS</th>
+<th>Current association</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+{{range $d.Devices}}{{$link := index $d.Links .ID}}
+<tr>
+<td>{{.Name}}<br>
+<small>Original ID {{.OriginalID}}</small>
+</td>
+<td>{{.Address}}</td>
+<td>{{.Board}} / {{.OSVersion}}</td>
+<td>
+{{if $link.DeviceID}}<a href="/ui/devices/{{$link.DeviceID}}">Live device #{{$link.DeviceID}}</a>
+{{else}}Unlinked{{end}}</td>
+<td>
+<a class="btn" href="/ui/recovery/{{$d.Collection.Operation.ID}}/devices/{{.ID}}?collection_page={{$d.CollectionPage}}&amp;list_page={{$d.ListPage}}">Manage association</a>
+</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<div class="table-wrap widget recovery-evidence" id="recovery-artifacts" tabindex="0" role="region" aria-label="Recovered artifacts">
+<table class="grid">
+<thead>
+<tr>
+<th>Original device</th>
+<th>Kind</th>
+<th>Captured (UTC)</th>
+<th>Bytes</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+{{range $d.Artifacts}}
+<tr>
+<td>{{index $d.DeviceNames .DeviceID}}</td>
+<td>{{.Kind}}</td>
+<td>{{.TakenAt}}</td>
+<td>{{.Bytes}}</td>
+<td>
+<a class="btn" href="/ui/recovery/{{$d.Collection.Operation.ID}}/artifacts/{{.ID}}?page={{$d.CollectionPage}}&amp;list_page={{$d.ListPage}}">Inspect artifact</a>
+</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+{{template "pager" $d.Pager}}
+<details>
+<summary>Archive provenance</summary>
+<div class="table-wrap recovery-evidence" tabindex="0" role="region" aria-label="Archive sources">
+<table class="grid">
+<thead>
+<tr>
+<th>Trust basis</th>
+<th>Endpoint / region / bucket</th>
+<th>Exact key / version</th>
+</tr>
+</thead>
+<tbody>
+{{range $d.Collection.Sources}}
+<tr>
+<td>{{.Kind}}</td>
+<td>{{.Endpoint}}<br>{{.Region}} / {{.Bucket}}</td>
+<td>
+<code>{{.Key}}</code>
+<br>
+<code>{{.Version}}</code>
+</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+</details>
+{{else if eq $d.Mode "artifact"}}
+<section class="panel recovery-evidence">
+<table class="kv">
+<tr>
+<th>Original device</th>
+<td>{{$d.Device.Name}} — {{$d.Device.Address}}</td>
+</tr>
+<tr>
+<th>Original ID / persistent identity</th>
+<td>{{$d.Device.OriginalID}} / <code>{{$d.Device.InstanceID}}</code>
+</td>
+</tr>
+<tr>
+<th>Artifact kind</th>
+<td>{{$d.Artifact.Kind}}</td>
+</tr>
+<tr>
+<th>Original member</th>
+<td>
+<code>{{$d.Artifact.Member}}</code>
+</td>
+</tr>
+<tr>
+<th>Captured / checked (UTC)</th>
+<td>{{$d.Artifact.TakenAt}} / {{$d.Artifact.CheckedAt}}</td>
+</tr>
+<tr>
+<th>Bytes / SHA-256</th>
+<td>{{$d.Artifact.Bytes}} / <code>{{$d.Artifact.SHA256}}</code>
+</td>
+</tr>
+{{with $d.Artifact.Certificate}}
+<tr>
+<th>Certificate private key / MAC</th>
+<td>{{.Report.HasPrivateKey}} / {{.Report.HasMAC}}</td>
+</tr>
+<tr>
+<th>Certificate context</th>
+<td>Trust, chain completeness and live service suitability require operator verification.</td>
+</tr>
+{{end}}
+</table>
+</section>
+<p>Download creates a plaintext tar containing the native artifact, its provenance and any required password. Keep the package and extracted files private.</p>
+<p>
+<a class="btn" href="/ui/recovery/{{$d.Collection.Operation.ID}}/artifacts/{{$d.Artifact.ID}}/download">Download recovery package</a>
+</p>
+{{if or (eq $d.Artifact.Kind "plain") (eq $d.Artifact.Kind "sensitive")}}
+<h2>Verified text preview</h2>
+{{if $d.Truncated}}
+<p>Showing the first 128 KiB. The complete artifact passed integrity verification. Download the package for exact bytes.</p>
+{{end}}<pre class="config" id="recovery-preview">{{$d.Text}}</pre>
+{{end}}
+{{else if eq $d.Mode "association"}}
+<section class="panel recovery-evidence">
+<table class="kv">
+<tr>
+<th>Recovered device</th>
+<td>{{$d.Device.Name}} — {{$d.Device.Address}}</td>
+</tr>
+<tr>
+<th>Original ID / identity</th>
+<td>{{$d.Device.OriginalID}} / <code>{{$d.Device.InstanceID}}</code>
+</td>
+</tr>
+<tr>
+<th>Current association</th>
+<td>
+{{if $d.Link.DeviceID}}<a href="/ui/devices/{{$d.Link.DeviceID}}">Live device #{{$d.Link.DeviceID}}</a>
+{{else}}Unlinked{{end}}</td>
+</tr>
+</table>
+</section>
+{{if $d.Link.DeviceID}}
+<form method="post" action="{{.Path}}" hx-post="{{.Path}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{$d.Collection.Operation.Revision}}">
+<input type="hidden" name="target" value="0">
+<input type="hidden" name="page" value="{{$d.Pager.Page}}">
+<input type="hidden" name="collection_page" value="{{$d.CollectionPage}}">
+<input type="hidden" name="list_page" value="{{$d.ListPage}}">
+<input type="hidden" name="q" value="{{$d.Search}}">
+<button class="btn">Remove association</button>
+</form>
+{{end}}
+<form method="get" action="{{.Path}}" class="btn-row">
+<input type="hidden" name="collection_page" value="{{$d.CollectionPage}}">
+<input type="hidden" name="list_page" value="{{$d.ListPage}}">
+<label>Find live device <input type="search" name="q" value="{{$d.Search}}" maxlength="256" placeholder="Name or address">
+</label>
+<button class="btn">Search</button>
+</form>
+<div class="table-wrap widget recovery-evidence" id="recovery-targets" tabindex="0" role="region" aria-label="Live association targets">
+<table class="grid">
+<thead>
+<tr>
+<th>Device</th>
+<th>Address</th>
+<th>Persistent identity</th>
+<th>Association</th>
+</tr>
+</thead>
+<tbody>
+{{range $d.Targets}}
+<tr>
+<td>{{.Name}} (#{{.ID}})</td>
+<td>{{.Address}}</td>
+<td>
+<code>{{.InstanceID}}</code>
+</td>
+<td>
+<form method="post" action="{{$.Path}}" hx-post="{{$.Path}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="revision" value="{{$d.Collection.Operation.Revision}}">
+<input type="hidden" name="target" value="{{.ID}}">
+<input type="hidden" name="page" value="{{$d.Pager.Page}}">
+<input type="hidden" name="collection_page" value="{{$d.CollectionPage}}">
+<input type="hidden" name="list_page" value="{{$d.ListPage}}">
+<input type="hidden" name="q" value="{{$d.Search}}">
+{{if ne .InstanceID $d.Device.InstanceID}}
+<label class="check">
+<input type="checkbox" name="acknowledge" value="yes" required> Acknowledge different device identity</label>
+{{end}}
+<button class="btn">Link device</button>
+</form>
+</td>
+</tr>
+{{else}}
+<tr>
+<td colspan="4">No matching live devices.</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{template "pager" $d.Pager}}
+{{end}}
+{{end}}
+{{end}}

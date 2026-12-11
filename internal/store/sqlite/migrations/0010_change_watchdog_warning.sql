@@ -1,0 +1,12 @@
+-- A device whose recovery watchdog could not be disarmed after a successful
+-- apply is a live threat: when the window ends it restores its pre-change
+-- state and reboots, silently reverting a change this table records as
+-- applied. The engine already computed that warning and handed it to the
+-- caller — but only to the caller, so a REST client that disconnected (or a
+-- CLI run whose operator walked away) left no trace anywhere but a server log
+-- line nobody reads.
+--
+-- Store it beside the result it contradicts. Existing rows default to '': the
+-- honest value, since a warning that was never recorded cannot be recovered
+-- retroactively.
+ALTER TABLE change_plan_devices ADD COLUMN watchdog_warning TEXT NOT NULL DEFAULT '';

@@ -1,0 +1,56 @@
+{{define "content"}}
+<div class="page-head"><h1>Diff</h1>
+{{if .Data.BackDeviceID}}<a class="btn" href="/ui/devices/{{.Data.BackDeviceID}}">Back to device</a>{{else}}<a class="btn" href="/ui/devices">Back to devices</a>{{end}}
+</div>
+<p class="muted">Compare any two snapshots — two points of one router's history, or two different routers.</p>
+<p class="muted">Plain text ignores CRLF/LF line-ending differences; syntax-aware comparison also normalizes export formatting.</p>
+<form method="get" action="/ui/diff" class="diff-pick" hx-sync="closest form:replace">
+	<p class="muted">Choose the first router to select its latest two snapshots, older → newer. You can then change the second router independently.</p>
+	<div class="inline-form">
+		<label>Device
+			<select id="diff-first-device" name="first_device" class="diff-device" aria-label="First device"
+				hx-get="/ui/diff" hx-vals='{"pick":"first"}' hx-trigger="change" hx-include="closest form" hx-target="#page" hx-swap="innerHTML" hx-disabled-elt=".diff-pick select, .diff-pick input, .diff-pick button">
+				{{range .Data.Devices}}<option value="{{.ID}}"{{if eq .ID $.Data.OldDevID}} selected{{end}}>{{.Name}}</option>{{end}}
+			</select>
+		</label>
+		<label>Snapshot
+			<select name="old" id="old-snap" class="diff-snap" aria-label="First snapshot" required>
+				{{if not .Data.OldID}}<option value="" selected>Select a snapshot</option>{{end}}
+				{{range .Data.OldSnaps}}<option value="{{.ID}}"{{if eq .ID $.Data.OldID}} selected{{end}}>{{.Label}}</option>{{else}}<option value="">no snapshots</option>{{end}}
+			</select>
+		</label>
+	</div>
+	<div class="inline-form">
+		<label>Device
+			<select id="diff-second-device" name="second_device" class="diff-device" aria-label="Second device"
+				hx-get="/ui/diff" hx-vals='{"pick":"second"}' hx-trigger="change" hx-include="closest form" hx-target="#page" hx-swap="innerHTML" hx-disabled-elt=".diff-pick select, .diff-pick input, .diff-pick button">
+				{{range .Data.Devices}}<option value="{{.ID}}"{{if eq .ID $.Data.NewDevID}} selected{{end}}>{{.Name}}</option>{{end}}
+			</select>
+		</label>
+		<label>Snapshot
+			<select name="new" id="new-snap" class="diff-snap" aria-label="Second snapshot" required>
+				{{if not .Data.NewID}}<option value="" selected>Select a snapshot</option>{{end}}
+				{{range .Data.NewSnaps}}<option value="{{.ID}}"{{if eq .ID $.Data.NewID}} selected{{end}}>{{.Label}}</option>{{else}}<option value="">no snapshots</option>{{end}}
+			</select>
+		</label>
+	</div>
+	<noscript><button class="btn" name="pick" value="first" formnovalidate>Load first router snapshots on both sides</button> <button class="btn" name="pick" value="second" formnovalidate>Load second router snapshots</button></noscript>
+	{{if .Data.PickerNote}}<p class="muted" id="diff-picker-note">{{.Data.PickerNote}}</p>{{end}}
+	<div class="btn-row">
+		<button class="btn btn-primary">Compare</button>
+		<label class="check"><input type="checkbox" name="syntax" value="1"{{if not .Data.Raw}} checked{{end}}> syntax-aware</label>
+		<input type="hidden" name="syntax_form" value="1">
+	</div>
+</form>
+{{if .Data.Err}}<div class="banner banner-error">{{.Data.Err}}</div>{{end}}
+{{if .Data.Identical}}<p class="muted">(identical)</p>{{end}}
+{{if .Data.Lines}}
+	<h2>{{.Data.OldDev}} #{{.Data.OldID}} → {{.Data.NewDev}} #{{.Data.NewID}}{{if .Data.Raw}} · plain text{{end}}</h2>
+	{{/* Gutter, then the config text tokenized by the same lexer the config
+	     views use (see diffview.go). Add/remove is carried by the gutter and the
+	     row wash, so the text is free to carry syntax. */}}
+	<pre class="diff">{{range .Data.Lines}}<span class="d-{{.Class}}"><span class="d-mark">{{.Mark}}</span>{{if .Tokens}}{{range .Tokens}}<span class="s-{{.Class}}{{if .Changed}} d-fragment{{end}}">{{.Text}}</span>{{end}}{{else}}{{.Text}}{{end}}</span>{{end}}</pre>
+{{end}}
+{{end}}
+
+{{define "snap-options"}}{{range .Data.Snaps}}<option value="{{.ID}}"{{if eq .ID $.Data.Selected}} selected{{end}}>{{.Label}}</option>{{else}}<option value="">no snapshots</option>{{end}}{{end}}

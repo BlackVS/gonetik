@@ -1,0 +1,118 @@
+package webui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/BlackVS/gonetik/internal/selfupdate"
+)
+
+type upgradePageData struct {
+	Status      selfupdate.Status
+	Unavailable string
+	Watch       bool
+	Version     string
+}
+
+func (u *ui) upgradeData(r *http.Request) upgradePageData {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	status, err := u.UpgradeCall(ctx, http.MethodGet, "/status", nil)
+	data := upgradePageData{Status: status, Version: u.Version, Watch: status.Busy}
+	if err != nil {
+		data.Unavailable = err.Error()
+		data.Watch = r.URL.Query().Get("watch") == "1"
+	}
+	return data
+}
+
+func (u *ui) upgradeStatus(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) {
+		return
+	}
+	data := adminData{Tab: "instance", Instance: instanceData{Upgrade: u.upgradeData(r)}}
+	u.renderPageBlock(w, "admin", "instance-upgrade-status", u.newPage(r, "Gonetik upgrade", data))
+}
+
+func (u *ui) upgradeSourceSave(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) {
+		return
+	}
+	revision, err := strconv.ParseInt(r.FormValue("revision"), 10, 64)
+	if err != nil || revision < 0 {
+		u.fail(w, r, 400, "Invalid settings revision; reload this page.")
+		return
+	}
+	settings := selfupdate.Settings{Kind: r.FormValue("kind"), URL: r.FormValue("repository"), Token: r.FormValue("token"), ClearToken: r.FormValue("clear_token") == "1", Revision: revision}
+	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/source", settings); err != nil {
+		u.fail(w, r, 400, err.Error())
+		return
+	}
+	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Upgrade source saved. Check for a signed release before upgrading.")
+}
+
+func (u *ui) upgradeCheck(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) {
+		return
+	}
+	revision, err := strconv.ParseInt(r.FormValue("revision"), 10, 64)
+	status, readErr := u.UpgradeCall(r.Context(), http.MethodGet, "/status", nil)
+	if err != nil || readErr != nil || revision != status.Revision {
+		u.fail(w, r, 409, "Updater settings changed or are unavailable; reload before checking.")
+		return
+	}
+	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/check", map[string]any{"target": r.FormValue("target"), "edition": r.FormValue("edition"), "convert_home": r.FormValue("convert_home") == "1"}); err != nil {
+		u.fail(w, r, 400, err.Error())
+		return
+	}
+	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Checking the saved repository and verifying the release. The service is unchanged.")
+}
+
+func (u *ui) upgradeApply(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) {
+		return
+	}
+	status, err := u.UpgradeCall(r.Context(), http.MethodGet, "/status", nil)
+	if err != nil || status.Preview == nil || status.Busy {
+		u.fail(w, r, 409, "No verified upgrade is ready. Check for updates again.")
+		return
+	}
+	preview := status.Preview
+	title := "Upgrade this Gonetik service from " + preview.Installed + " to " + preview.Candidate.Release.Version + "?"
+	detailText := "This pauses the web UI and jobs, creates a complete private rollback backup, replaces the service binary, restarts it and verifies HTTPS. Keep this page open; it will reconnect. The backup remains on the host."
+	if transition := preview.Candidate.Transition; transition != nil {
+		title = fmt.Sprintf("Upgrade Gonetik %s %s to %s %s?", transition.From, preview.Installed, transition.To, preview.Candidate.Release.Version)
+		if transition.From == "pro" && transition.To == "home" {
+			detailText += fmt.Sprintf(" Home conversion suspends %d Pro schedules, %d storage checks, %d pending webhook deliveries and %d pending storage alerts. History and secrets remain. Returning to Pro requires explicit re-enabling; suspended deliveries are not replayed.", len(transition.SuspendedSchedules), transition.StorageMonitors, transition.PendingWebhook, transition.PendingStorage)
+		}
+	}
+	values, ok := u.confirmed(w, r, "instance-upgrade", title, detailText)
+	if !ok {
+		return
+	}
+	if values.Get("preview") != preview.ID {
+		u.fail(w, r, 409, "The verified release changed. Check and confirm again.")
+		return
+	}
+	detail, _ := json.Marshal(map[string]string{"from": preview.Installed, "to": preview.Candidate.Release.Version, "sha256": preview.Candidate.Artifact.SHA256})
+	if err = u.Store.AppendAudit(r.Context(), domain.AuditEntry{Actor: session(r).Actor, Action: "instance.upgrade.requested", Detail: string(detail), Mutating: true}); err != nil {
+		u.fail(w, r, 500, "Could not record the upgrade request; nothing was started.")
+		return
+	}
+	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/apply", map[string]string{"id": preview.ID}); err != nil {
+		u.fail(w, r, 409, err.Error())
+		return
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Retarget", "#instance-upgrade-status")
+		w.Header().Set("HX-Reswap", "outerHTML")
+		u.upgradeStatus(w, r)
+		return
+	}
+	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Upgrade requested. Follow the status below; success is reported only after the service checks pass.")
+}

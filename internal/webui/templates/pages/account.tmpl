@@ -1,0 +1,139 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{/* Account actions re-render this whole block (an enrollment stages a QR, a
+     confirmation reveals recovery codes); render() retargets those posts to
+     the layout's #page slot so the response replaces the page instead of
+     nesting inside the posting form. */}}
+<h1>Account</h1>
+
+{{if .Data.TokenSession}}
+<div class="panel" style="padding: 16px">
+	<p>You are signed in with an API token, which has no user account attached.</p>
+	<p class="muted small">Password, two-factor authentication and session management apply to user accounts. Create one on the host with <code>gonetik user add &lt;name&gt; --role admin --password-stdin</code>, then sign in with it.</p>
+</div>
+{{else}}
+
+{{if .Data.RecoveryCodes}}
+<div class="panel" style="padding: 16px; margin-bottom: 20px">
+	<h2>Save your recovery codes</h2>
+	<p class="warn">⚠ These are shown once. Each works a single time if you lose your authenticator.</p>
+	<pre class="conf">{{range .Data.RecoveryCodes}}{{.}}
+{{end}}</pre>
+</div>
+{{end}}
+
+<div class="cols">
+	<section>
+		<h2>Profile</h2>
+		<div class="panel">
+		<table class="kv">
+			<tr><td>Username</td><td>{{.Data.User.Username}}</td></tr>
+			<tr><td>Role</td><td>{{.Data.User.Role}}</td></tr>
+			<tr><td>Last login</td><td>{{fmtTime .Data.User.LastLogin}}</td></tr>
+		</table>
+		</div>
+
+		<h2>Password</h2>
+		<form method="post" action="/ui/account/password" hx-post="/ui/account/password" hx-disabled-elt="find button" class="stack">
+			<input type="hidden" name="csrf" value="{{$csrf}}">
+			<label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+			<label>New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+			<div><button class="btn btn-primary">Change password</button></div>
+			<p class="muted small">Changing your password signs you out everywhere.</p>
+		</form>
+	</section>
+
+	<section>
+		<h2>Two-factor authentication</h2>
+		<div class="panel" style="padding: 14px">
+		{{if .Data.EnrollPending}}
+			<p class="muted small">Scan this with an authenticator app, then enter the code it shows.</p>
+			<img class="qr" src="{{.Data.EnrollQR}}" alt="Authenticator enrollment QR code">
+			<p class="muted small">Can't scan? Enter this key manually:<br><code class="mono">{{.Data.EnrollKey}}</code></p>
+			<form method="post" action="/ui/account/totp/confirm" hx-post="/ui/account/totp/confirm" hx-disabled-elt="find button" class="inline-form">
+				<input type="hidden" name="csrf" value="{{$csrf}}">
+				<label class="stack-label">Enter the 6-digit code from your app
+					<input class="otp-input" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+				</label>
+				<button class="btn btn-primary">Confirm</button>
+			</form>
+		{{else if .Data.TOTPEnrolled}}
+			<p><span class="pill pill-ok">enabled</span> An authenticator app is enrolled.</p>
+			<p class="muted small">{{.Data.RecoveryLeft}} recovery code(s) left.</p>
+			<div class="btn-row">
+				<button class="btn" data-open-dialog="regen-codes">Generate new recovery codes</button>
+				<button class="btn btn-danger" data-open-dialog="disable-totp">Turn off</button>
+			</div>
+		{{else}}
+			{{/* Scope the claim to this panel: a security key or passkey below
+			     may already guard the login, so "password alone" would be
+			     false. Recovery codes are minted here, at TOTP enrollment —
+			     that's the reason to enroll even with a key registered. */}}
+			<p><span class="pill pill-idle">off</span> No authenticator app is enrolled. Enrolling one also issues recovery codes — your way in if a key or phone is lost.</p>
+			<form method="post" action="/ui/account/totp/enroll" hx-post="/ui/account/totp/enroll" hx-disabled-elt="find button">
+				<input type="hidden" name="csrf" value="{{$csrf}}">
+				<button class="btn btn-primary">Set up an authenticator app</button>
+			</form>
+		{{end}}
+		</div>
+
+		{{template "account-passkeys" .}}
+
+	</section>
+</div>
+
+{{/* Sessions span the page: four columns (time, address, activity, action)
+     are cramped in a half-width column. */}}
+<h2>Active sessions</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Active sessions">
+<table class="grid">
+	<thead><tr><th>Signed in</th><th>From</th><th>Last seen</th><th></th></tr></thead>
+	<tbody>
+	{{range .Data.Sessions}}
+		<tr>
+			<td class="muted">{{fmtTime .Created}}</td>
+			<td class="mono">{{.IP}}</td>
+			<td class="muted">{{since .LastSeen}}</td>
+			<td class="col-action">{{if .Current}}<span class="pill pill-ok">this device</span>{{else}}
+				<form method="post" action="/ui/account/sessions/revoke" hx-post="/ui/account/sessions/revoke" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="session" value="{{.ID}}">
+					<button class="btn btn-sm btn-danger">Revoke</button>
+				</form>{{end}}</td>
+		</tr>
+	{{else}}<tr><td colspan="4" class="muted">No active sessions.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+
+{{/* These two dialogs ARE the confirmation — the handlers no longer stack a
+     second generic "Please confirm" modal on top. They close on every response:
+     a failure renders its banner in #flash, which sits behind an open dialog's
+     backdrop and would otherwise never be seen. */}}
+<dialog id="disable-totp" class="modal">
+	<form method="post" action="/ui/account/totp/disable" hx-post="/ui/account/totp/disable" hx-disabled-elt="find button" class="stack"
+		hx-on::after-request="this.closest('dialog').close()">
+		<h3>Turn off two-factor authentication</h3>
+		<p class="muted small">Confirm with your current password.</p>
+		<input type="hidden" name="csrf" value="{{$csrf}}">
+		<label>Current password <input type="password" name="password" autocomplete="current-password" required></label>
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			<button type="submit" class="btn btn-danger">Turn off</button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="regen-codes" class="modal">
+	<form method="post" action="/ui/account/recovery/regen" hx-post="/ui/account/recovery/regen" hx-disabled-elt="find button"
+		hx-on::after-request="this.closest('dialog').close()">
+		<h3>Generate new recovery codes</h3>
+		<p class="muted small">Your existing codes stop working immediately.</p>
+		<input type="hidden" name="csrf" value="{{$csrf}}">
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			<button type="submit" class="btn btn-primary">Generate</button>
+		</div>
+	</form>
+</dialog>
+{{end}}
+{{end}}

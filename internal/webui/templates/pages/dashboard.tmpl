@@ -1,0 +1,48 @@
+{{define "content"}}
+<h1>Dashboard</h1>
+<div class="tiles">
+	<a class="tile" href="/ui/devices"><div class="tile-n">{{.Data.Stats.Devices.Total}}</div><div class="tile-l">Devices</div></a>
+	<a class="tile" href="/ui/devices?filter=up"><div class="tile-n ok">{{.Data.Stats.Devices.Up}}</div><div class="tile-l">Up</div></a>
+	<a class="tile" href="/ui/devices?filter=unreachable"><div class="tile-n bad">{{.Data.Stats.Devices.Unreachable}}</div><div class="tile-l">Unreachable</div></a>
+	<a class="tile" href="/ui/devices?filter=updates"><div class="tile-n">{{.Data.Stats.UpdatesAvailable}}</div><div class="tile-l">Updates available</div></a>
+	<a class="tile" href="/ui/jobs?filter=failed24h#run-history"><div class="tile-n bad">{{.Data.Stats.Runs.Failed24h}}</div><div class="tile-l">Failed runs (24h)</div></a>
+	<div class="tile"><div class="tile-n busy">{{.Data.Stats.Runs.Running}}</div><div class="tile-l">Running</div></div>
+</div>
+
+<section aria-labelledby="security-summary-title">
+<h2 id="security-summary-title">Security checks</h2>
+<div class="tiles">
+<a class="tile" href="/ui/security?filter=affected"><div class="tile-n {{if .Data.Security.Affected}}bad{{else}}ok{{end}}">{{.Data.Security.Affected}}</div><div class="tile-l">Routers with recorded affected findings</div></a>
+<a class="tile" href="/ui/security?filter=recheck"><div class="tile-n {{if .Data.Security.NeedsRecheck}}warn{{else}}ok{{end}}">{{.Data.Security.NeedsRecheck}}</div><div class="tile-l">Security checks needing refresh</div></a>
+</div>
+<p class="muted small">Recorded checks can overlap these groups. Source freshness and evidence are shown in Security.</p>
+</section>
+<div class="cols dash-cols">
+	<section id="dash-left">
+		<h2>Configuration backup checks</h2>
+		<div class="panel">
+		<table class="kv" aria-describedby="backup-age-help">
+			<tr><td>Within 24h</td><td class="ok">{{.Data.Stats.BackupAge.Fresh24h}}</td></tr>
+			<tr><td>Within 72h</td><td>{{.Data.Stats.BackupAge.Fresh72h}}</td></tr>
+			<tr><td>Older</td><td class="warn">{{.Data.Stats.BackupAge.Older}}</td></tr>
+			<tr><td>Never backed up</td><td class="bad">{{.Data.Stats.BackupAge.Never}}</td></tr>
+		</table>
+		</div>
+		<p class="muted small" id="backup-age-help">Time since the last successful export, including unchanged configurations. These age groups do not indicate whether a scheduled backup is overdue.</p>
+		{{if .Data.Stats.ActiveCampaigns}}<h2>Active campaigns</h2>
+		<div class="panel">
+		<ul class="linklist">{{range .Data.Stats.ActiveCampaigns}}<li><a href="/ui/campaigns/{{.ID}}">{{.Name}}</a> <span class="{{pill (printf "%s" .State)}}">{{.State}}</span></li>{{end}}</ul>
+		</div>{{end}}
+		{{if .Data.Stats.ActiveChanges}}<h2>Active changes</h2>
+		<div class="panel">
+		<ul class="linklist">{{range .Data.Stats.ActiveChanges}}<li><a href="/ui/changes/{{.ID}}">{{.Title}}</a> <span class="{{pill (printf "%s" .State)}}">{{.State}}</span></li>{{end}}</ul>
+		</div>{{end}}
+	</section>
+	<section hx-get="/ui/runs-fragment" hx-trigger="sse:run.finished, sse:run.started" hx-swap="innerHTML">
+		{{template "runs-table" .}}
+	</section>
+</div>
+<section id="backup-coverage" hx-get="{{.Data.Coverage.FragmentURL}}" hx-trigger="sse:run.finished, sse:run.started, sse:snapshot.created, sse:lagged" hx-swap="innerHTML">
+	{{template "backup-coverage" .}}
+</section>
+{{end}}

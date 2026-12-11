@@ -1,0 +1,5 @@
+Required Notice: Copyright 2026 BlackVS (https://github.com/BlackVS)
+
+Gonetik Community first-party source identified in its export inventory is
+licensed under the accompanying PolyForm Perimeter License 1.0.1.
+Third-party components retain their own license terms and notices.

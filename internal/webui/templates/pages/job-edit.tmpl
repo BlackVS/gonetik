@@ -1,0 +1,34 @@
+{{define "content"}}
+<div class="page-head"><h1>Edit scheduled job</h1><a class="btn" href="/ui/jobs">Cancel</a></div>
+<p>Job #{{.Data.Def.ID}} · {{.Data.Def.Kind}} · {{if .Data.Def.Enabled}}Enabled{{else}}Disabled{{end}}</p>
+<form method="post" action="/ui/jobs/{{.Data.Def.ID}}/edit" hx-post="/ui/jobs/{{.Data.Def.ID}}/edit" {{if eq .Data.Def.Kind "report"}}hx-target="#modal"{{end}} class="stack target-form job-editor">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Data.Version}}">
+<label>Name <input name="name" value="{{.Data.Def.Name}}" required></label>
+{{template "report-edit-fields" .}}
+<label>Cron <input name="cron" value="{{.Data.Def.CronExpr}}" required aria-describedby="edit-job-cron-hint"></label>
+<p id="edit-job-cron-hint" class="muted small">Schedules use the server timezone, currently <strong>{{scheduleTimezone}}</strong>, not your browser's timezone, unless the expression specifies <code>CRON_TZ</code>. Fields: minute, hour, day of month, month, day of week (0 = Sunday). Use <code>CRON_TZ=UTC</code> before the expression to explicitly select UTC.</p>
+<p class="muted small">Scheduling refreshes within a minute. The job ID, enabled state and run history are kept. Saving does not start a run. Wait for queued or running work to finish before editing.</p>
+<fieldset class="device-group-picker"><legend>Target devices</legend>
+{{range .Data.Devices}}<label class="check"><input type="checkbox" name="target_devices" value="{{.Value}}" {{if .Selected}}checked{{end}}> {{.Label}}</label>{{else}}<p class="muted">No devices.</p>{{end}}
+</fieldset>
+<fieldset class="device-group-picker"><legend>Target groups</legend>
+{{range .Data.Groups}}<label class="check"><input type="checkbox" name="target_groups" value="{{.Value}}" {{if .Selected}}checked{{end}}> {{.Label}}</label>{{else}}<p class="muted">No groups.</p>{{end}}
+</fieldset>
+<fieldset class="device-group-picker"><legend>Target tags</legend>
+{{range .Data.Tags}}<label class="check"><input type="checkbox" name="target_tags" value="{{.Value}}" {{if .Selected}}checked{{end}}> {{.Label}}</label>{{else}}<p class="muted">No existing tags.</p>{{end}}
+</fieldset>
+<label>Additional target tag <input name="new_tag"></label>
+<p class="muted small">Add one exact tag value if it is not listed. Spaces and commas are part of the tag.</p>
+<p class="muted small">Targets are combined: a device matching any selected device, group or tag is included. Leaving every target empty selects all devices. Remove unavailable selections before saving.</p>
+{{if eq .Data.Def.Kind "config_backup"}}
+<label>Export mode <select name="sensitive"><option value="false" {{if ne (index .Data.Def.Params "sensitive") "true"}}selected{{end}}>Plain configuration</option><option value="true" {{if eq (index .Data.Def.Params "sensitive") "true"}}selected{{end}}>Include sensitive configuration</option></select></label>
+<p class="muted small">Once this job has run history, its export mode is fixed. Create a separate job for the other mode.</p>
+{{end}}
+{{if eq .Data.Def.Kind "update_check"}}
+{{$channel := index .Data.Def.Params "channel"}}
+<label>Update channel <select name="channel"><option value="" {{if eq $channel ""}}selected{{end}}>Keep the router's current channel</option>{{range .Data.Channels}}<option value="{{.}}" {{if eq . $channel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+{{end}}
+<p class="muted small">Backup coverage uses the saved targets and cadence immediately. Previous successes for this job and device remain eligible; newly included devices need their own successful run. A shorter cadence can make coverage overdue. Other stored options are preserved.</p>
+<button class="btn btn-primary" type="submit">Save changes</button>
+</form>
+{{end}}

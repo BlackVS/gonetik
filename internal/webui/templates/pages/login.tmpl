@@ -1,0 +1,120 @@
+{{define "content"}}
+{{$step := printf "%s" .Data.Step}}
+<div class="login-card">
+	<h1>gonetik</h1>
+	<p class="muted">On-premise MikroTik fleet management</p>
+	{{with .Data.Error}}<div class="banner banner-error">{{.}}</div>{{end}}
+	<div class="login-step">
+		{{if eq $step "password"}}{{template "login-step-password" .}}{{end}}
+		{{if eq $step "token"}}{{template "login-step-token" .}}{{end}}
+		{{if eq $step "totp"}}{{template "login-step-totp" .}}{{end}}
+		{{if eq $step "passkey"}}{{template "login-step-passkey" .}}{{end}}
+		{{if eq $step "recovery"}}{{template "login-step-recovery" .}}{{end}}
+		{{if eq $step "enroll"}}{{template "login-step-enroll" .}}{{end}}
+		{{if eq $step "recovery-codes"}}{{template "login-step-recovery-codes" .}}{{end}}
+	</div>
+	{{/* login-alt is the secondary-action slot: step cross-links now,
+	     "Sign in with a passkey" when passkeys land. */}}
+	{{if eq $step "password"}}
+	<div class="login-alt">
+		{{/* Hidden until app.js confirms WebAuthn support. */}}
+		{{template "login-passkey-button" .}}
+		<p class="muted small"><a href="/ui/login?step=token">Use an API token instead</a></p>
+	</div>
+	{{else if eq $step "token"}}
+	<div class="login-alt">
+		{{if .Data.HasUsers}}<p class="muted small"><a href="/ui/login">Sign in with username and password</a></p>{{end}}
+		<p class="muted small">No token yet? Create one on the host:<br>
+		<code>gonetik token create &lt;name&gt; --scopes read,admin</code></p>
+	</div>
+	{{end}}
+</div>
+{{end}}
+
+{{define "login-step-password"}}
+<form method="post" action="/ui/login/password"
+	hx-post="/ui/login/password" hx-disabled-elt="find button">
+	<label>Username
+		<input name="username" autocomplete="username" autofocus required>
+	</label>
+	<label>Password
+		<input type="password" name="password" autocomplete="current-password" required>
+	</label>
+	<button type="submit" class="btn btn-primary">Log in</button>
+</form>
+{{end}}
+
+{{define "login-step-token"}}
+<form method="post" action="/ui/login"
+	hx-post="/ui/login" hx-disabled-elt="find button">
+	<label>API token
+		<input type="password" name="token" placeholder="gntk_…" autocomplete="off" autofocus>
+	</label>
+	<button type="submit" class="btn btn-primary">Log in</button>
+</form>
+{{end}}
+
+{{define "login-step-totp"}}
+<h3>Two-factor authentication</h3>
+<form method="post" action="/ui/login/totp"
+	hx-post="/ui/login/totp" hx-disabled-elt="find button">
+	<input type="hidden" name="pending" value="{{.Data.Pending}}">
+	<label>Enter the 6-digit code from your authenticator app
+		<input class="otp-input" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" autofocus required>
+	</label>
+	<button type="submit" class="btn btn-primary">Verify</button>
+</form>
+<div class="login-alt">
+	{{/* One button for both WebAuthn kinds: the touch-only second-factor
+	     assertion accepts security keys and passkeys alike. */}}
+	{{if .Data.Passkeys}}
+	{{template "login-stepup-button" .}}
+	{{end}}
+	{{/* Only offered when the user actually holds codes: they are minted at TOTP
+	     enrollment, so pointing a user without any at this form wastes their
+	     attempt cap on a door that cannot open. */}}
+	{{if .Data.Recovery}}
+	<form method="post" action="/ui/login/recovery-step"
+		hx-post="/ui/login/recovery-step">
+		<input type="hidden" name="pending" value="{{.Data.Pending}}">
+		<button class="linklike small">Lost your authenticator? Use a recovery code</button>
+	</form>
+	{{end}}
+</div>
+{{end}}
+
+{{define "login-step-recovery"}}
+<h3>Recovery code</h3>
+<p class="muted small">Enter one of the single-use codes you saved when you enrolled.</p>
+<form method="post" action="/ui/login/recovery"
+	hx-post="/ui/login/recovery" hx-disabled-elt="find button">
+	<input type="hidden" name="pending" value="{{.Data.Pending}}">
+	<label>Recovery code
+		<input class="mono" name="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autofocus required>
+	</label>
+	<button type="submit" class="btn btn-primary">Verify</button>
+</form>
+{{end}}
+
+{{define "login-step-enroll"}}
+<h3>Set up two-factor authentication</h3>
+<p class="muted small">Your administrator requires a second factor. Scan this with an authenticator app, then enter the code it shows.</p>
+{{with .Data.EnrollQR}}<img class="qr" src="{{.}}" alt="Authenticator enrollment QR code">{{end}}
+<p class="muted small">Can't scan? Enter this key manually:<br><code class="mono">{{.Data.EnrollKey}}</code></p>
+<form method="post" action="/ui/login/enroll"
+	hx-post="/ui/login/enroll" hx-disabled-elt="find button">
+	<input type="hidden" name="pending" value="{{.Data.Pending}}">
+	<label>Enter the 6-digit code your app now shows
+		<input class="otp-input" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" autofocus required>
+	</label>
+	<button type="submit" class="btn btn-primary">Confirm</button>
+</form>
+{{end}}
+
+{{define "login-step-recovery-codes"}}
+<h3>Save your recovery codes</h3>
+<p class="warn">⚠ These are shown once. Each works a single time if you lose your authenticator.</p>
+<pre class="conf">{{range .Data.RecoveryCodes}}{{.}}
+{{end}}</pre>
+<a class="btn btn-primary" href="/ui/">I saved them — continue</a>
+{{end}}

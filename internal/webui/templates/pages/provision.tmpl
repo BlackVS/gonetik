@@ -1,0 +1,40 @@
+{{define "content"}}
+<div class="page-head"><h1>Provision for Gonetik: {{.Data.Device.Name}}</h1><a class="btn" href="/ui/devices/{{.Data.Device.ID}}">Back to device</a></div>
+<p>Generate a script for this device's stored SSH key. Paste it into a trusted RouterOS terminal, or use the downloaded file:</p>
+<ol>
+<li>Upload the downloaded <code>.rsc</code> file using WinBox Files.</li>
+<li>Open <strong>New Terminal</strong> and run:</li>
+</ol>
+<div class="setup-command-row">
+<pre id="setup-import-command" class="conf" tabindex="0"><code>/import file-name=gonetik-provision-{{.Data.Device.ID}}.rsc</code></pre>
+<button class="btn" type="button" data-copy-script="setup-import-command" data-copy-status="setup-import-copy-status" data-copy-label="Command" aria-label="Copy import command" title="Copy import command"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg></button>
+</div>
+<p id="setup-import-copy-status" role="status" aria-live="polite"></p>
+<p>Run the script only once. If it reports an error, inspect the error before retrying.</p>
+<p>Requires RouterOS 7 with <code>/file add</code>, <code>:rndstr</code> and support for the stored key type. This page does not connect to the router. Verify the SSH host fingerprint separately before trusting the connection.</p>
+<p>This script creates Gonetik's dedicated SSH account for configuration exports and encrypted binary backups. It grants <code>ssh,read,write,sensitive,policy,test,ftp</code>: configuration and sensitive-data access, user and privilege management, diagnostic tools and file transfer. These permissions allow access beyond backups. Gonetik uses SFTP over SSH; keep the FTP service disabled unless you intentionally need it.</p>
+<p>The script provisions access only. It does not start a backup, create a schedule, replace existing accounts or change global services. Existing user, group or temporary-file names stop setup before creation.</p>
+<p>SSH password authentication must already be <code>yes-if-no-key</code> or <code>no</code>. The script checks this before creating objects and never changes administrator login settings. Existing accounts are not upgraded by this script.</p>
+{{if .Data.Problem}}<p class="banner-error" role="alert">{{.Data.Problem}}</p>{{else}}
+<form method="post" action="/ui/devices/{{.Data.Device.ID}}/setup" hx-post="/ui/devices/{{.Data.Device.ID}}/setup" class="stack setup-form">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label class="check"><input type="checkbox" name="allow_reboot" value="1"{{if .Data.AllowReboot}} checked{{end}}> Allow RouterOS and RouterBOARD updates, including reboot</label>
+<p class="muted">Adds the reboot permission to the new service account. Existing accounts need an administrator to enable reboot on their dedicated group.</p>
+<label>Gonetik source CIDR <input name="from" value="{{.Data.From}}" placeholder="192.0.2.10/32" required></label>
+<p class="muted">The suggested value is Gonetik's local address for this web connection. Change it if the router sees another address through NAT, a VPN or another interface. Use /32 for one IPv4 address or /128 for one IPv6 address; enter an IP prefix, not a DNS name.</p>
+<button class="btn btn-primary" type="submit">Generate script</button>
+</form>
+{{end}}
+{{if .Data.Script}}
+<label>RouterOS provisioning script <textarea id="setup-script" class="mono" rows="18" readonly spellcheck="false">{{.Data.Script}}</textarea></label>
+<div class="btn-row">
+<button class="btn" type="button" data-copy-script="setup-script">Copy script</button>
+<form method="post" action="/ui/devices/{{.Data.Device.ID}}/setup">
+{{if .Data.AllowReboot}}<input type="hidden" name="allow_reboot" value="1">{{end}}
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="from" value="{{.Data.From}}"><input type="hidden" name="download" value="1"><button class="btn">Download .rsc</button>
+</form>
+</div>
+<p id="setup-copy-status" role="status" aria-live="polite"></p>
+<p>Run the script once, then use Check now on the device page. If it fails, inspect the error before retrying; an incomplete account remains disabled. No backup schedule is created by setup.</p>
+{{end}}
+{{end}}

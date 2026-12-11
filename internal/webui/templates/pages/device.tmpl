@@ -1,0 +1,218 @@
+{{define "content"}}
+{{$d := .Data.Device}}{{$admin := .Admin}}{{$csrf := .CSRF}}
+<div class="page-head">
+	<h1>{{$d.Name}} <span class="{{pill (printf "%s" $d.Status)}}">{{$d.Status}}</span></h1>
+	<a href="/ui/security/config-checks/{{$d.ID}}" class="btn">Config checks</a>
+	<a href="/ui/devices" class="btn">← Devices</a>
+</div>
+
+<div id="ssh-identity-status" hx-get="/ui/devices/{{$d.ID}}{{if .Data.UpdateTab}}?tab=update{{else if .Data.BinaryTab}}?tab=binary{{end}}" hx-select="#ssh-identity-status" hx-target="this" hx-swap="outerHTML" hx-trigger="sse:device.status, sse:lagged">
+{{with .Data.SSHIdentity}}
+<section class="banner banner-error ssh-identity-warning" id="ssh-identity-warning" aria-labelledby="ssh-identity-title">
+<h2 id="ssh-identity-title">SSH identity changed</h2>
+<p>Gonetik refused a different SSH host key. Checks, backups and updates cannot use that key until an administrator verifies and trusts it.</p>
+<dl>
+<dt>Trusted fingerprint</dt><dd><code>{{.OldFingerprint}}</code></dd>
+<dt>Presented fingerprint ({{.KeyType}})</dt><dd><code>{{.NewFingerprint}}</code></dd>
+<dt>First observed for this key</dt><dd>{{.ObservedAt}} (UTC)</dd>
+</dl>
+<p>Verify the presented fingerprint through a trusted WinBox or console session on this router: <code>:put [/ip ssh get host-key-fingerprint]</code>. A trailing <code>=</code> is padding and can be ignored. A key change can be intentional or indicate the wrong device; Gonetik cannot determine which.</p>
+{{if $admin}}
+<form method="post" action="/ui/devices/{{$d.ID}}/trust-hostkey" hx-post="/ui/devices/{{$d.ID}}/trust-hostkey" hx-target="#modal" hx-select="unset" hx-swap="innerHTML" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="candidate" value="{{.Token}}">
+<input type="hidden" name="tab" value="{{if $.Data.UpdateTab}}update{{else if $.Data.BinaryTab}}binary{{end}}">
+<button class="btn" type="submit">Review and trust replacement key</button>
+</form>
+{{else}}<p>Ask an administrator to verify the router identity and review this replacement key.</p>{{end}}
+</section>
+{{end}}
+
+</div>
+	<section class="facts">
+		<h2>Facts</h2>
+		<table class="kv"><tbody>
+			<tr><td>Address</td><td colspan="2" class="mono">{{$d.Address}}:{{$d.Port}}</td></tr>
+			</tbody><tbody id="device-versions">{{template "device-version-rows" .}}</tbody><tbody>
+			<tr><td>Board</td><td colspan="2">{{$d.Board}}</td></tr>
+			<tr><td>Arch</td><td colspan="2">{{$d.Arch}}</td></tr>
+			<tr><td>Serial</td><td colspan="2" class="mono">{{$d.Serial}}</td></tr>
+			<tr><td>Tags</td><td colspan="2">{{range $d.Tags}}<span class="tag">{{.}}</span>{{end}}</td></tr>
+            <tr><td>Groups</td><td colspan="2" id="device-groups">{{range .Data.Groups}}{{if index $.Data.GroupIDs .ID}}<span class="tag">{{.Name}}</span>{{end}}{{end}}{{if not .Data.GroupIDs}}{{range .Data.Groups}}{{if .Automatic}}<span class="tag">{{.Name}}</span> <span class="muted">Automatic</span>{{end}}{{end}}{{end}}</td></tr>
+			<tr><td>Last successful check</td><td colspan="2" class="muted">{{since $d.LastSeen}}</td></tr>
+		</tbody></table>
+		<p class="muted">Status reflects the latest recorded check.</p>
+		{{if $admin}}
+        <details id="edit-device-groups"><summary>Edit groups</summary>
+        <form method="post" action="/ui/devices/{{$d.ID}}/groups" class="stack device-group-form">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <fieldset class="device-group-picker"><legend>Group membership</legend>
+            {{range .Data.Groups}}{{if not .Automatic}}<label class="check"><input type="checkbox" name="groups" value="{{.ID}}"{{if index $.Data.GroupIDs .ID}} checked{{end}}> {{.Name}}</label>
+            {{end}}{{end}}
+            </fieldset>
+            <p class="muted">Select any number of groups. Clearing all choices places this device in the automatic Default group. Existing schedules targeting these groups use the saved membership.</p>
+            <button class="btn" type="submit">Save groups</button>
+        </form>
+        </details>
+		<div class="btn-row">
+			<a class="btn" href="/ui/devices/{{$d.ID}}/setup">Provision for Gonetik</a>
+			<form method="post" action="/ui/devices/{{$d.ID}}/backup" hx-post="/ui/devices/{{$d.ID}}/backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create config backup</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/binary-backup" hx-post="/ui/devices/{{$d.ID}}/binary-backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create binary backup</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/check" hx-post="/ui/devices/{{$d.ID}}/check" hx-target="#flash" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Check now</button></form>
+
+			<form method="post" action="/ui/devices/{{$d.ID}}/remove" hx-post="/ui/devices/{{$d.ID}}/remove" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-danger">Remove</button></form>
+		</div>
+		{{end}}
+	</section>
+
+	<section class="device-data">
+		<div class="tabs" role="tablist" aria-label="Device data">
+			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
+			<button class="tab{{if .Data.BinaryTab}} active{{end}}" id="tabbtn-bin" role="tab" aria-selected="{{.Data.BinaryTab}}"{{if not .Data.BinaryTab}} tabindex="-1"{{end}} aria-controls="tab-bin">Binary backups</button>
+			<button class="tab{{if .Data.UpdateTab}} active{{end}}" id="tabbtn-upd" role="tab" aria-selected="{{.Data.UpdateTab}}" tabindex="{{if .Data.UpdateTab}}0{{else}}-1{{end}}" aria-controls="tab-upd" hx-get="/ui/devices/{{$d.ID}}/update-fragment" hx-target="#tab-upd" hx-swap="innerHTML">Update</button>
+		</div>
+
+		<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
+			hx-get="/ui/devices/{{$d.ID}}/snapshots-fragment" hx-trigger="sse:snapshot.created" hx-swap="innerHTML">
+			{{template "snapshots-table" .}}
+		</div>
+
+		<div id="tab-bin" class="tabpane{{if not .Data.BinaryTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-bin"
+			hx-get="/ui/devices/{{$d.ID}}/binary-backups-fragment" hx-trigger="sse:run.finished, sse:lagged, click from:#tabbtn-bin" hx-swap="innerHTML">
+			{{template "binbackups-table" .}}
+		</div>
+
+		<div id="tab-upd" class="tabpane{{if not .Data.UpdateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-upd">{{if .Data.UpdateTab}}{{template "update-tab" .}}{{else}}<p class="muted">Loading…</p>{{end}}</div>
+
+	</section>
+{{end}}
+
+{{define "snapshots-table"}}
+{{$prev := .Data.SnapPrev}}
+{{$device := .Data.Device}}{{$admin := .Admin}}{{$csrf := .CSRF}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Snapshots">
+<table class="grid">
+	<thead><tr><th>ID</th><th>Taken</th><th>Last checked</th><th>Version</th><th>Reason</th><th></th></tr></thead>
+	<tbody>
+	{{range .Data.Snaps}}
+		<tr>
+			<td><a href="/ui/snapshots/{{.ID}}">{{.ID}}</a>{{if .Changed}} <span class="pill pill-busy">changed</span>{{end}}{{if .Sensitive}} <span class="pill pill-bad" title="contains cleartext secrets">sensitive</span>{{end}}</td>
+			<td class="muted">{{fmtTime .TakenAt}}</td>
+			<td class="muted">{{fmtTime .CheckedAt}}</td>
+			<td>{{.OSVersion}}</td>
+			<td class="muted">{{.Reason}}{{if .Protected}} <span class="pill pill-ok">Protected</span>{{end}}</td>
+			<td class="btn-row col-action">
+				{{$id := .ID}}
+				<a class="btn btn-sm" href="/ui/snapshots/{{$id}}">view config</a>
+				{{with index $prev $id}}<a class="btn btn-sm" href="/ui/diff?old={{.}}&new={{$id}}">diff vs previous</a>{{end}}
+				{{if $admin}}<form method="post" action="/ui/devices/{{$device.ID}}/snapshots/{{$id}}/delete" hx-post="/ui/devices/{{$device.ID}}/snapshots/{{$id}}/delete" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger" {{if .Protected}}disabled title="Remove protection first"{{end}}>Delete</button>
+				</form>
+				<form method="post" action="/ui/devices/{{$device.ID}}/snapshots/{{$id}}/protection" hx-post="/ui/devices/{{$device.ID}}/snapshots/{{$id}}/protection" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm">{{if .Protected}}Unprotect{{else}}Protect{{end}}</button>
+				</form>{{end}}
+			</td>
+		</tr>
+	{{else}}<tr><td colspan="6" class="muted">No snapshots yet.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{end}}
+
+{{define "binbackups-table"}}
+{{$d := .Data.Device}}{{$admin := .Admin}}{{$csrf := .CSRF}}{{$key := .Data.HasKey}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Binary backups">
+<table class="grid">
+	<thead><tr><th>ID</th><th>Taken</th><th>Version</th><th>Size</th><th>Reason</th>{{if $admin}}<th></th>{{end}}</tr></thead>
+	<tbody>
+	{{range .Data.Backups}}
+		<tr>
+			<td>{{.ID}}</td><td class="muted">{{.TakenAt.UTC.Format "2006-01-02 15:04:05"}} UTC</td><td>{{.OSVersion}}</td>
+			<td class="muted">{{.SizeBytes}} B</td><td class="muted">{{.Reason}}{{if .Protected}} <span class="pill pill-ok">Protected</span>{{end}}</td>
+			{{if $admin}}<td class="col-action btn-row">
+				{{if $key}}
+				<form method="post" action="/ui/devices/{{$d.ID}}/restore" hx-post="/ui/devices/{{$d.ID}}/restore" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="backup_id" value="{{.ID}}">
+					<button class="btn btn-sm btn-danger">Restore</button>
+				</form>
+				{{end}}
+				<form method="post" action="/ui/devices/{{$d.ID}}/binary-backups/{{.ID}}/delete" hx-post="/ui/devices/{{$d.ID}}/binary-backups/{{.ID}}/delete" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger" {{if .Protected}}disabled title="Remove protection first"{{end}}>Delete</button>
+				</form>
+				<form method="post" action="/ui/devices/{{$d.ID}}/binary-backups/{{.ID}}/protection" hx-post="/ui/devices/{{$d.ID}}/binary-backups/{{.ID}}/protection" hx-target="#modal" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm">{{if .Protected}}Unprotect{{else}}Protect{{end}}</button>
+				</form>
+			</td>{{end}}
+		</tr>
+	{{else}}<tr><td colspan="6" class="muted">No binary backups.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{end}}
+
+{{define "update-tab"}}
+{{if .Data.RefreshFacts}}<template><tbody id="device-versions" hx-swap-oob="innerHTML">{{template "device-version-rows" .}}</tbody></template>{{end}}
+{{$d := .Data.Device}}{{$csrf := .CSRF}}
+<form method="post" action="/ui/devices/{{$d.ID}}/update-check" hx-post="/ui/devices/{{$d.ID}}/update-check" hx-target="#tab-upd" hx-swap="innerHTML" hx-disabled-elt="find button" class="inline-form">
+	<input type="hidden" name="csrf" value="{{$csrf}}">
+	<button class="btn">Check now</button>
+	<a class="btn" href="{{.Data.Changelog}}" target="_blank" rel="noopener">Changelog ↗</a>
+</form>
+<p class="muted small" id="update-channel-help">Check now reads updates for the router's configured channel without changing it.</p>
+{{if .Data.CheckedAt.IsZero}}<p class="muted">Check for updates to read the available RouterOS and RouterBOARD versions.</p>{{else}}<p class="muted">Last update check {{fmtTime .Data.CheckedAt}}. Check now refreshes the RouterOS and RouterBOARD versions.</p>{{end}}
+<table class="kv">
+	<tr><td>Installed</td><td>{{$d.OSVersion}}</td></tr>
+	{{with .Data.Status}}
+	{{if not .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td class="muted">Check now to read firmware availability on supported hardware.</td></tr>{{end}}
+	<tr><td>Latest{{if .Channel}} ({{.Channel}}){{end}}</td><td>{{.Latest}} {{if $.Data.OSUpdateAvailable}}<span class="pill pill-busy">available</span>{{else if eq .Installed .Latest}}<span class="pill pill-ok">up to date</span>{{else}}<span class="muted">No verified newer offer. Check now to refresh.</span>{{end}}</td></tr>
+	{{if .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}{{if .FirmwareUpdateAvailable}} → {{.FirmwareUpgrade}} available{{else if eq .FirmwareCurrent .FirmwareUpgrade}} <span class="pill pill-ok">up to date</span>{{end}}</td></tr>{{end}}
+	{{end}}
+</table>
+{{with .Data.Status}}
+{{if and $.Data.OSUpdateAvailable $.Admin}}
+<form class="btn-row" method="post" action="/ui/devices/{{$d.ID}}/update" hx-post="/ui/devices/{{$d.ID}}/update" hx-target="#modal" hx-disabled-elt="find button">
+    {{/* Installation follows the channel already configured on the router. */}}
+    <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="target" value="{{.Latest}}">
+    <button class="btn btn-warn">Update RouterOS to {{.Latest}}</button>
+    <label class="check"><input type="checkbox" name="upgrade_firmware" value="1"> Also upgrade RouterBOARD firmware</label>
+    <label class="check"><input type="checkbox" name="check_config_after_update" value="1"> Collect plain config and run Config checks afterward</label>
+</form>
+{{end}}
+{{if and $.Admin .FirmwareUpdateAvailable}}
+<form class="inline-form" method="post" action="/ui/devices/{{$d.ID}}/update" hx-post="/ui/devices/{{$d.ID}}/update" hx-target="#modal" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="target" value="{{.Installed}}"><input type="hidden" name="firmware_target" value="{{.FirmwareUpgrade}}">
+    <button class="btn btn-warn">Update RouterBOARD firmware to {{.FirmwareUpgrade}}</button>
+    <label class="check"><input type="checkbox" name="check_config_after_update" value="1"> Collect plain config and run Config checks afterward</label>
+</form>
+{{end}}
+{{end}}
+{{if .Admin}}
+<details>
+<summary>Change release channel</summary>
+<p class="muted small">Preview reads the router's current state and MikroTik's release announcement without changing the router. A transition requires confirmation; an older version is allowed only when changing channels.</p>
+<form class="inline-form" method="post" action="/ui/devices/{{$d.ID}}/channel-transition" hx-post="/ui/devices/{{$d.ID}}/channel-transition" hx-target="#modal" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<label>Destination channel <select name="channel" required><option value="">Choose a channel</option>{{range .Data.Channels}}<option>{{.}}</option>{{end}}</select></label>
+<label class="check"><input type="checkbox" name="check_config_after_update" value="1"> Collect plain config and run Config checks afterward</label>
+<button class="btn">Preview channel transition</button>
+</form>
+</details>
+{{end}}
+{{end}}
+
+{{define "device-version-rows"}}
+{{$d := .Data.Device}}{{$admin := .Admin}}{{$csrf := .CSRF}}
+			<tr><td>RouterOS</td><td>{{$d.OSVersion}}</td><td>
+			{{if and .Data.OSUpdateAvailable $admin}}{{with .Data.Status}}
+			<form class="inline-form" method="post" action="/ui/devices/{{$d.ID}}/update" hx-post="/ui/devices/{{$d.ID}}/update" hx-target="#modal" hx-disabled-elt="find button">
+				<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="target" value="{{.Latest}}">
+				<button class="btn btn-sm btn-warn device-version-action" aria-label="Update RouterOS to {{.Latest}}">Update to {{.Latest}}</button>
+			</form>{{end}}{{end}}</td></tr>
+			{{with .Data.Status}}{{if .FirmwareCurrent}}
+			<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}</td><td>
+			{{if and .FirmwareUpdateAvailable $admin}}
+			<form class="inline-form" method="post" action="/ui/devices/{{$d.ID}}/update" hx-post="/ui/devices/{{$d.ID}}/update" hx-target="#modal" hx-disabled-elt="find button">
+				<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="target" value="{{.Installed}}"><input type="hidden" name="firmware_target" value="{{.FirmwareUpgrade}}">
+				<button class="btn btn-sm btn-warn device-version-action" aria-label="Update RouterBOARD firmware to {{.FirmwareUpgrade}}">Update to {{.FirmwareUpgrade}}</button>
+			</form>{{end}}</td></tr>
+			{{end}}{{end}}
+{{end}}

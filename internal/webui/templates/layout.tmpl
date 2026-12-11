@@ -1,0 +1,351 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · gonetik</title>
+{{/* Applied before first paint, so a reload never flashes the defaults. */}}
+<script>try{var d=document.documentElement,p={theme:"gonetik-theme",syntax:"gonetik-syntax",confFont:"gonetik-conf-font",confSize:"gonetik-conf-size"};for(var k in p){var v=localStorage.getItem(p[k]);if(v)d.dataset[k]=v;}}catch(e){}</script>
+<link rel="stylesheet" href="/ui/static/app.css?v={{.Assets}}">
+<script src="/ui/static/htmx.min.js?v={{.Assets}}" defer></script>
+<script src="/ui/static/sse.js?v={{.Assets}}" defer></script>
+<script src="/ui/static/app.js?v={{.Assets}}" defer></script>
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
+<a class="skip" href="#main">Skip to content</a>
+{{if .Actor}}
+<div class="app" hx-ext="sse" sse-connect="/api/v1/events">
+	<aside class="sidebar" id="sidebar">
+		<div class="brand"><a href="/ui/">gonetik</a></div>
+		<button class="nav-toggle btn" id="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle menu">☰ Menu</button>
+		<nav aria-label="Primary" id="site-nav">
+			<div class="nav-group" role="group" aria-labelledby="nav-general">
+				<h2 id="nav-general" class="nav-heading">General</h2>
+				<a href="/ui/" class="{{if eq .Path "/ui/"}}active{{end}}"{{if eq .Path "/ui/"}} aria-current="page"{{end}}>Dashboard</a>
+				<a href="/ui/devices" class="{{if hasPrefix .Path "/ui/devices"}}active{{end}}"{{if hasPrefix .Path "/ui/devices"}} aria-current="page"{{end}}>Devices</a>
+                {{if .Admin}}<a href="/ui/admin?tab=groups" class="{{if eq .AdminSection "groups"}}active{{end}}"{{if eq .AdminSection "groups"}} aria-current="page"{{end}}>Device groups</a>{{end}}
+			</div>
+			<div class="nav-group" role="group" aria-labelledby="nav-configuration">
+				<h2 id="nav-configuration" class="nav-heading">Configuration</h2>
+				{{if .Admin}}<a href="/ui/recovery" class="{{if hasPrefix .Path "/ui/recovery"}}active{{end}}"{{if hasPrefix .Path "/ui/recovery"}} aria-current="page"{{end}}>Recovery</a>{{end}}
+				<a href="/ui/diff" class="{{if hasPrefix .Path "/ui/diff"}}active{{end}}"{{if hasPrefix .Path "/ui/diff"}} aria-current="page"{{end}}>Diff</a>
+				{{if hasCapability "configuration.changes"}}<a href="/ui/changes" class="{{if hasPrefix .Path "/ui/changes"}}active{{end}}"{{if hasPrefix .Path "/ui/changes"}} aria-current="page"{{end}}>Changes</a>{{end}}
+			</div>
+			<div class="nav-group" role="group" aria-labelledby="nav-security">
+				<h2 id="nav-security" class="nav-heading">Security</h2>
+				<a href="/ui/security" class="{{if and (hasPrefix .Path "/ui/security") (not (hasPrefix .Path "/ui/security/config-checks"))}}active{{end}}"{{if and (hasPrefix .Path "/ui/security") (not (hasPrefix .Path "/ui/security/config-checks"))}} aria-current="page"{{end}}>Vulnerabilities</a>
+<a href="/ui/security/config-checks" class="{{if hasPrefix .Path "/ui/security/config-checks"}}active{{end}}"{{if hasPrefix .Path "/ui/security/config-checks"}} aria-current="page"{{end}}>Config checks</a>
+			</div>
+			<div class="nav-group" role="group" aria-labelledby="nav-tasks">
+				<h2 id="nav-tasks" class="nav-heading">Tasks</h2>
+				<a href="/ui/campaigns" class="{{if hasPrefix .Path "/ui/campaigns"}}active{{end}}"{{if hasPrefix .Path "/ui/campaigns"}} aria-current="page"{{end}}>Campaigns</a>
+				<a href="/ui/jobs" class="{{if hasPrefix .Path "/ui/jobs"}}active{{end}}"{{if hasPrefix .Path "/ui/jobs"}} aria-current="page"{{end}}>Jobs</a>
+                {{if .Admin}}{{if hasCapability "storage.s3"}}<a href="/ui/external-copies" class="{{if hasPrefix .Path "/ui/external-copies"}}active{{end}}"{{if hasPrefix .Path "/ui/external-copies"}} aria-current="page"{{end}}>External copies</a>{{end}}{{end}}
+			</div>
+			{{if .Admin}}
+			<div class="nav-group" role="group" aria-labelledby="nav-audit">
+				<h2 id="nav-audit" class="nav-heading">Audit &amp; logs</h2>
+				<a href="/ui/audit" class="{{if hasPrefix .Path "/ui/audit"}}active{{end}}"{{if hasPrefix .Path "/ui/audit"}} aria-current="page"{{end}}>Audit</a>
+			</div>
+			<div class="nav-group" role="group" aria-labelledby="nav-settings">
+				<h2 id="nav-settings" class="nav-heading">Settings</h2>
+                <a href="/ui/admin?tab=instance" class="{{if eq .AdminSection "instance"}}active{{end}}"{{if eq .AdminSection "instance"}} aria-current="page"{{end}}>Instance</a>
+                <a href="/ui/admin?tab=access" class="{{if eq .AdminSection "access"}}active{{end}}"{{if eq .AdminSection "access"}} aria-current="page"{{end}}>Access &amp; security</a>
+                <a href="/ui/admin?tab=backups" class="{{if eq .AdminSection "backups"}}active{{end}}"{{if eq .AdminSection "backups"}} aria-current="page"{{end}}>Backup storage &amp; retention</a>
+                <a href="/ui/admin?tab=notifications" class="{{if eq .AdminSection "notifications"}}active{{end}}"{{if eq .AdminSection "notifications"}} aria-current="page"{{end}}>Notifications</a>
+			</div>
+			{{end}}
+		</nav>
+		<div class="sidebar-footer">
+			{{/* The identity chip IS the link to the account page — an "Account"
+			     button below it was a second door to the same room. What is left
+			     here is the two things the chip is not: appearance (a browser
+			     preference, no server round-trip) and signing out. */}}
+			<a class="who" href="/ui/account" title="{{.Actor}} — account settings">
+				<span class="who-avatar" aria-hidden="true">{{initial .Display}}</span>
+				<span class="who-text">
+					<span class="who-name">{{.Display}}</span>
+					<span class="who-kind">{{if hasPrefix .Actor "user:"}}{{if .Admin}}admin{{else}}read-only{{end}}{{else}}api token{{end}}</span>
+				</span>
+			</a>
+			<div class="footer-actions">
+				<button class="btn btn-block" type="button" data-open-dialog="settings">Appearance</button>
+				<form method="post" action="/ui/logout">
+					<input type="hidden" name="csrf" value="{{.CSRF}}">
+					{{/* id, because "the button in the footer" stopped being unique the
+					     moment Settings joined it — and a test that clicks the wrong
+					     one fails minutes later, somewhere else. */}}
+					<button id="logout" class="btn btn-block btn-warn">Log out</button>
+				</form>
+			</div>
+			<div class="footer-meta">gonetik {{.Version}}</div>
+		</div>
+	</aside>
+
+	{{/* Appearance settings. Everything here is a browser preference, held in
+	     localStorage and applied pre-paint by the script in <head> — nothing to
+	     save, and no round-trip. The account page owns the settings that belong
+	     to the ACCOUNT (password, 2FA, sessions); this owns the ones that belong
+	     to the screen you happen to be sitting at. */}}
+	<dialog id="settings" class="modal" aria-labelledby="settings-title">
+		<h3 id="settings-title">Appearance</h3>
+		<div class="settings-grid">
+			<label for="theme-scheme">Theme</label>
+			<select id="theme-scheme" aria-label="Color theme">
+				<option value="auto">auto (follow the system)</option>
+				<option value="light">light</option>
+				<option value="dark">dark</option>
+			</select>
+
+			<label for="syntax-scheme">Config colors</label>
+			<select id="syntax-scheme" aria-label="Config syntax colors">
+				<option value="default">default</option>
+				<option value="claude">claude</option>
+				<option value="muted">muted</option>
+				<option value="solarized">solarized</option>
+				<option value="mono">mono</option>
+			</select>
+
+			{{/* Only locally-installed faces: the binary ships no webfonts and
+			     fetches nothing, so each stack falls back to `monospace`. */}}
+			<label for="conf-font">Config font</label>
+			<select id="conf-font" aria-label="Config font">
+				<option value="default">system mono</option>
+				<option value="cascadia">Cascadia Mono</option>
+				<option value="jetbrains">JetBrains Mono</option>
+				<option value="ibm">IBM Plex Mono</option>
+				<option value="courier">Courier</option>
+			</select>
+
+			<label for="conf-size">Config size</label>
+			<select id="conf-size" aria-label="Config font size">
+				<option value="sm">small</option>
+				<option value="default">normal</option>
+				<option value="lg">large</option>
+				<option value="xl">extra large</option>
+			</select>
+		</div>
+
+		{{/* Live preview: the same tokenizer that renders a real config, so the
+		     sample cannot drift from what the pages actually show. */}}
+		<p class="muted small">Preview</p>
+		<pre class="conf">{{range hl "/ip firewall filter\nadd action=drop chain=input comment=\"drop the rest\"\n# added by gonetik\nset [find name=wg0] disabled=no"}}<span class="s-{{.Class}}">{{.Text}}</span>{{end}}</pre>
+
+		<div class="modal-actions">
+			<button type="button" class="btn btn-primary" onclick="this.closest('dialog').close()">Done</button>
+		</div>
+	</dialog>
+	<main class="main" id="main" tabindex="-1">
+		<div id="flash" role="status" aria-live="polite">
+			{{if .Error}}<div class="banner banner-error">{{.Error}}</div>{{end}}
+			{{if .Flash}}<div class="banner banner-ok">{{.Flash}}</div>{{end}}
+		</div>
+		{{/* #page is the landing slot for full-page re-renders: render() targets
+		     it for every non-GET htmx request so a POST response replaces the
+		     page instead of nesting inside whatever posted. display:contents
+		     keeps it out of layout. */}}
+		<div id="page">{{template "content" .}}</div>
+	</main>
+	<div id="modal"></div>
+</div>
+{{else}}
+<main class="login-wrap" id="main" tabindex="-1">
+	<div id="flash" role="status" aria-live="polite">
+		{{if .Error}}<div class="banner banner-error">{{.Error}}</div>{{end}}
+		{{if .Flash}}<div class="banner banner-ok">{{.Flash}}</div>{{end}}
+	</div>
+	<div id="page">{{template "content" .}}</div>
+</main>
+{{end}}
+</body>
+</html>{{end}}
+
+{{/* pager renders prev/next links for one paged list; dot is a pager value.
+     Plain links keep pages bookmarkable — no htmx state to manage. */}}
+{{define "pager"}}{{if gt .Pages 1}}
+<nav class="pager" aria-label="Pages">
+	{{with .PrevURL}}<a href="{{.}}">← prev</a>{{end}}
+	<span>page {{.Page}} of {{.Pages}} · {{.Total}} total</span>
+	{{with .NextURL}}<a href="{{.}}">next →</a>{{end}}
+</nav>
+{{end}}{{end}}
+
+{{/* runs-table is shared by the dashboard and jobs pages (and the
+     /ui/runs-fragment SSE refresh); the data contract is runsView. Shared
+     blocks live only in layout.tmpl — a page-local define would silently
+     override this one in that page's clone. */}}
+{{define "runs-table"}}
+{{$dn := .Data.DeviceNames}}{{$admin := .Admin}}
+<h2>{{if .Data.Failed24h}}Failed runs (24h){{else}}Recent runs{{end}}</h2>
+{{if .Data.Failed24h}}<p><a href="/ui/jobs#run-history">Show all runs</a></p>{{end}}
+<div class="table-wrap widget" id="{{.Data.RunsWidgetID}}" tabindex="0" role="region" aria-label="{{if .Data.Failed24h}}Failed runs (24h){{else}}Recent runs{{end}}">
+<table class="grid">
+	<thead><tr><th>ID</th><th>Kind</th><th>Device</th><th>State</th><th>When</th></tr></thead>
+	<tbody>
+	{{range .Data.Runs}}
+		<tr id="run-{{.ID}}">
+			<td>{{.ID}}{{if $admin}} <a href="/ui/jobs/runs/{{.ID}}" aria-label="Details for run {{.ID}}">Details</a>{{end}}</td><td>{{.Kind}}</td><td>{{index $dn .DeviceID}}</td>
+			<td><span class="{{pill (printf "%s" .State)}}">{{.State}}</span></td>
+			<td class="muted">{{since .QueuedAt}}</td>
+		</tr>
+	{{else}}<tr><td colspan="5" class="muted">{{if .Data.Failed24h}}No failed runs in the last 24 hours.{{else}}No runs yet.{{end}}</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{template "pager" .Data.RunsPager}}
+{{end}}
+
+{{define "backup-coverage"}}
+<h2>Backup coverage</h2>
+<p class="muted">As of {{fmtTime .Data.Stats.CoverageAt}}. Stored metadata is not proof of a tested restore. Expand a router for schedules and recorded evidence.</p>
+{{$v:=.Data.Coverage}}{{$admin:=.Admin}}
+{{if and $admin (hasCapability "storage.s3")}}<div class="btn-row coverage-counts" aria-label="External copy coverage filters">
+<a href="/ui/?coverage=failed#backup-coverage">{{$v.CopyFailed}} with copy failures</a>
+<a href="/ui/?coverage=overdue#backup-coverage">{{$v.CopyOverdue}} with overdue copies</a>
+<a href="/ui/?coverage=missing#backup-coverage">{{$v.CopyMissing}} missing copy coverage</a>
+<a href="/ui/?coverage=disabled#backup-coverage">{{$v.CopyDisabled}} with disabled copy tasks</a>
+</div>{{end}}
+<form method="get" action="/ui/#backup-coverage" class="coverage-filter"><input name="q" aria-label="Find routers" value="{{$v.Search}}" maxlength="200"><input type="hidden" name="coverage" value="{{$v.Filter}}"><button class="btn">Find routers</button><a class="btn" href="/ui/#backup-coverage">Show all</a></form>
+{{if $v.Filter}}<p>External-copy filter: <strong>{{$v.Filter}}</strong>. Counts are routers across the fleet; a router can appear in more than one category.</p>{{end}}
+<div class="table-wrap coverage-scroll" tabindex="0" role="region" aria-label="Backup coverage">
+<table class="grid backup-coverage-table">
+<thead><tr><th>Device</th><th>Stored backups</th><th>Schedules</th>{{if $admin}}<th>External copies</th>{{end}}<th>Details / last failure</th></tr></thead><tbody>
+{{range $v.Rows}}{{$device:=.DeviceID}}
+<tr data-coverage-device="{{.DeviceID}}">
+<td><a href="/ui/devices/{{.DeviceID}}">{{.Name}}</a></td>
+<td>{{.ArtifactSummary}}</td>
+<td>{{if not .EffectiveSchedules}}<span class="warn">No effective schedule</span>{{else}}<span class="pill {{if eq .ScheduleSummary "current"}}pill-ok{{else}}pill-bad{{end}}">{{template "backup-status" .ScheduleSummary}}</span>{{end}}</td>
+{{if $admin}}<td>{{if and .Copies (not (hasCapability "storage.s3"))}}<span class="pill pill-idle">Suspended</span>{{else if .Copies}}<span class="pill {{if eq .CopySummary "current"}}pill-ok{{else if eq .CopySummary "disabled"}}pill-idle{{else}}pill-bad{{end}}">{{template "copy-coverage-status" .CopySummary}}</span>{{else}}<span class="warn">Not configured</span>{{end}}</td>{{end}}
+<td>{{with .LastFailure}}<a href="/ui/jobs?run={{.ID}}">{{.Kind}} #{{.ID}}</a> <span class="muted small">Historical failure</span>{{end}}
+<details class="coverage-details" data-coverage-details="{{.DeviceID}}"><summary>Details</summary>
+<h3>Stored backups</h3>
+{{range .Artifacts}}<p>{{if eq .Type "binary"}}<a href="/ui/devices/{{$device}}?tab=binary">Binary #{{.ID}}</a>{{else}}<a href="/ui/snapshots/{{.ID}}">{{if eq .Type "sensitive"}}Sensitive export{{else}}Plain export{{end}} #{{.ID}}</a>{{end}}<br><span class="muted">Captured {{fmtTime .TakenAt}}{{if ne .Type "binary"}} · Checked {{fmtTime .CheckedAt}}{{end}}</span></p>{{else}}<p>No backup</p>{{end}}
+<h3>Backup schedules</h3>
+{{range .Schedules}}<p><a href="/ui/jobs#job-{{.ID}}">{{.Name}}</a> · {{.Type}} · {{template "backup-status" .Status}}<br><code>{{.Cron}}</code>{{if not .LastSuccess.IsZero}}<br>Last success {{fmtTime .LastSuccess}}{{end}}{{if not .NextDue.IsZero}}<br>Next due {{fmtTime .NextDue}}{{end}}{{with .LatestResult}}<br>Latest result: <a href="/ui/jobs?run={{.ID}}">{{.State}} #{{.ID}}</a> · {{fmtTime .FinishedAt}}{{end}}{{with .Pending}}<br><a href="/ui/jobs?run={{.ID}}">{{.State}} #{{.ID}}</a>{{end}}</p>{{else}}<p>None configured.</p>{{end}}
+{{if $admin}}<h3>External copies</h3>
+{{range .Copies}}<p>{{if hasCapability "storage.s3"}}<a href="/ui/external-copies/{{.ID}}">{{.Name}}</a> · {{if .Enabled}}Enabled{{else}}Disabled{{end}} · {{template "copy-coverage-status" .Status}}{{else}}{{.Name}} · <strong>Suspended — S3 is unavailable in this edition.</strong> Stored evidence below is historical.{{end}}<br>Selected types: {{.Kinds}}{{if and (hasCapability "storage.s3") (not .NextDue.IsZero)}}<br>Next due {{fmtTime .NextDue}}{{end}}{{if .LatestRun}}<br>Latest run: {{if hasCapability "storage.s3"}}<a href="/ui/external-copies/runs/{{.LatestRun}}">#{{.LatestRun}} · {{.LatestState}}</a>{{else}}#{{.LatestRun}} · {{.LatestState}}{{end}}{{end}}{{if .VerifiedRun}}<br>Last verified copy: {{if hasCapability "storage.s3"}}<a href="/ui/external-copies/runs/{{.VerifiedRun}}">#{{.VerifiedRun}}</a>{{else}}#{{.VerifiedRun}}{{end}} · {{fmtTime .VerifiedAt}}<br>Included: {{.VerifiedKinds}}<br>Verified COMPLIANCE until {{fmtTime .RetainUntil}}{{if not (.RetainUntil.After $.Data.Stats.CoverageAt)}} <strong class="warn">(expired)</strong>{{end}}<br><span class="muted">This receipt may precede changes to the task or destination.</span>{{else}}<br>No verified copy recorded.{{end}}{{if hasCapability "storage.s3"}}<br><a href="/ui/admin/s3/{{.DestinationID}}">Destination settings and inspection</a>{{end}}</p>{{else}}<p>No external-copy task targets this router.</p>{{end}}{{end}}
+{{with .LastFailure}}<p>Last failure: <a href="/ui/jobs?run={{.ID}}">{{.Kind}} #{{.ID}}</a> · {{fmtTime .FinishedAt}}. This may precede a later success.</p>{{end}}
+</details></td></tr>
+{{else}}<tr><td colspan="5" class="muted">No matching devices.</td></tr>{{end}}</tbody></table></div>
+{{template "pager" $v.Pager}}
+<p><a class="btn btn-sm" href="{{$v.RefreshURL}}" hx-get="{{$v.FragmentURL}}" hx-target="#backup-coverage" hx-swap="innerHTML" aria-label="Refresh backup coverage">Refresh</a></p>
+<p class="muted small">Refresh checks saved records only. No routers or storage endpoints are contacted. Each enabled schedule is assessed separately; overdue has no grace period. Interval schedules show timing unknown. Last failure is historical. Manual external copies do not clear scheduled incidents; after task changes, scheduled coverage awaits a run of the saved settings.</p>
+{{if $admin}}<h3>External storage health</h3><p class="muted small">Storage inspection is separate from successful copying. Copy verification does not prove decryption or router recovery.</p>
+{{if hasCapability "storage.s3"}}<ul class="linklist">{{range $v.Storage}}<li><a href="/ui/admin/s3/{{.ID}}">{{.Name}}</a> · {{.Status}} · {{if .Enabled}}Monitoring enabled{{else}}Monitoring disabled{{end}}{{if not .CheckedAt.IsZero}} · Checked {{fmtTime .CheckedAt}}{{end}}</li>{{else}}<li>No external storage configured.</li>{{end}}</ul><p><a href="/ui/admin/s3">All {{$v.StorageTotal}} storage destinations</a> · {{if hasCapability "storage.s3"}}<a href="/ui/external-copies">External copy tasks</a>{{end}}</p>{{else}}<p>External storage monitoring is suspended because S3 is unavailable in this edition. Saved destinations and evidence are retained.</p><ul>{{range $v.Storage}}<li>{{.Name}} — historical result: {{.Status}}{{if not .CheckedAt.IsZero}} · Checked {{fmtTime .CheckedAt}}{{end}}</li>{{else}}<li>No external storage configured.</li>{{end}}</ul>{{end}}{{end}}
+{{end}}
+{{define "copy-coverage-status"}}{{if eq . "retention_expired"}}Immutable retention expired{{else if eq . "never_run"}}No scheduled result{{else if eq . "current"}}Current{{else if eq . "disabled"}}Disabled{{else if eq . "overdue"}}Overdue{{else if eq . "failed"}}Failed{{else if eq . "queued"}}Queued{{else if eq . "running"}}Running{{else if eq . "invalid_schedule"}}Invalid schedule{{else if eq . "timing_unknown"}}Timing unknown{{else}}Not verified{{end}}{{end}}
+
+{{define "backup-status"}}
+{{if eq . "current"}}Current{{else if eq . "overdue"}}Overdue{{else if eq . "no_backup"}}No backup{{else if eq . "no_success"}}No scheduled success{{else if eq . "backup_missing"}}Matching backup missing{{else if eq . "failed"}}Latest result unsuccessful{{else if eq . "timing_unknown"}}Timing unknown{{else if eq . "invalid_schedule"}}Invalid schedule{{else if eq . "disabled"}}Disabled{{else if eq . "unscheduled"}}No cron schedule{{end}}
+{{end}}
+
+{{define "confirm-modal"}}
+<dialog class="modal" data-autoshow aria-labelledby="confirm-title">
+	<h3 id="confirm-title">{{.Data.Label}}</h3>
+	<p>{{.Data.Summary}}</p>
+	{{with .Data.Warning}}<p class="warn">⚠ {{.}}</p>{{end}}
+	{{with .Data.Error}}<p class="warn">⚠ {{.}}</p>{{end}}
+	<form method="post" action="{{.Data.Action}}"
+		hx-post="{{.Data.Action}}" hx-target="#modal" hx-swap="innerHTML"
+		hx-disabled-elt="find button[type=submit]"
+		{{if eq .Data.Action "/ui/admin/notifications/email/test"}}hx-request='{"timeout":15000}'{{end}}
+		hx-on::after-request="this.closest('dialog').close()">
+		<input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+		<input type="hidden" name="intent" value="{{.Data.Intent}}">
+		{{if .Data.AllowProtection}}
+		<label class="check"><input type="checkbox" name="protect_backup" value="1"> Protect from retention</label>
+		<p class="muted small">Keep this backup until an administrator removes protection. Protected backups are excluded from retention counts and require unprotection before deletion.</p>
+		{{end}}
+		{{with .Data.Phrase}}
+		{{/* Retyping the name is the guard against a reflexive second click.
+		     data-confirm-phrase lets app.js keep Confirm disabled until it
+		     matches; the server checks it regardless, so this still holds with
+		     JavaScript off. */}}
+		<label class="confirm-type">Type <code>{{.}}</code> to confirm
+			<input name="confirm_text" autocomplete="off" autocapitalize="off" spellcheck="false"
+				required data-confirm-phrase="{{.}}" aria-describedby="confirm-title">
+		</label>
+		{{end}}
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			{{/* Not disabled in the markup: without JS nothing would ever
+			     re-enable it, and the no-JS operator would face a dead button.
+			     app.js disables it on load — it can undo what it did — and the
+			     server validates the phrase either way. */}}
+			<button type="submit" class="btn btn-danger"{{if .Data.Phrase}} data-confirm-submit{{end}}>{{.Data.Label}}</button>
+		</div>
+	</form>
+</dialog>
+{{end}}
+
+{{define "target-group-picker"}}
+<fieldset class="device-group-picker"><legend>Target groups</legend>
+{{range .}}<label class="check"><input type="checkbox" name="target_groups" value="{{.Name}}"> {{.Name}}{{if .Automatic}} (devices with no explicit groups){{end}}</label>{{end}}
+</fieldset>
+{{end}}
+
+{{define "audit-tab"}}
+{{if .Data.Err}}
+	<p class="muted">Audit unavailable: {{.Data.Err}}</p>
+{{else if .Data.NoSnapshot}}
+	<p class="muted">No saved assessment is available. {{if .Admin}}Create a config backup if needed, then run a Config audit job or Check now.{{else}}Ask an administrator to run Config checks for this router and collect a backup if needed.{{end}} Checks are offline; they never dial the device.</p>
+{{else}}
+	<p class="muted small">
+		Offline rule-based audit of snapshot #{{.Data.SnapshotID}}{{if .Data.OSVersion}}, RouterOS {{.Data.OSVersion}}{{end}}.
+		/export omits factory defaults, so some findings are inferred from the version — confirm on the device where a finding says so.
+	</p>
+	{{range .Data.Incomplete}}<p class="warn">{{.}}</p>{{end}}
+	{{if .Data.LegacyDeclined}}
+		<p class="muted small">The <strong>legacy</strong> rules did not run: this snapshot records no RouterOS version, and they are version-aware. Take a fresh backup to include them — this is not the same as a clean result.</p>
+	{{end}}
+	{{if .Data.OK}}
+		<p><span class="pill pill-ok">clean</span> No active findings against the stored snapshot.</p>
+	{{else}}
+	<div class="table-wrap" tabindex="0" role="region" aria-label="Config audit findings">
+	<table class="grid">
+		<thead><tr><th>Severity</th><th>Category</th><th>Section</th><th>Finding</th></tr></thead>
+		<tbody>
+		{{range .Data.Findings}}
+			<tr>
+				<td><span class="{{.SevPill}}">{{.Severity}}</span></td>
+				<td class="muted">{{.Category}}</td>
+				<td class="muted">{{.Section}}</td>
+				<td>{{.Message}}{{if .Fix}}<br><span class="muted small">fix: {{.Fix}}</span>{{end}}</td>
+			</tr>
+		{{end}}
+		</tbody>
+	</table>
+	</div>
+	{{end}}
+	{{if .Data.Acknowledged}}
+		{{/* Accepted findings stay visible — an accepted risk is still a risk —
+		     but muted, and never counted against the clean result. Accept with
+		     `gonetik fact ack <device> <rule>`. */}}
+		<h2>Acknowledged</h2>
+		<div class="table-wrap" tabindex="0" role="region" aria-label="Acknowledged findings">
+		<table class="grid">
+			<thead><tr><th>Severity</th><th>Section</th><th>Finding</th><th>Accepted</th></tr></thead>
+			<tbody>
+			{{range .Data.Acknowledged}}
+				<tr class="muted">
+					<td><span class="pill pill-idle">{{.Severity}}</span></td>
+					<td>{{.Section}}</td>
+					<td>{{.Message}}</td>
+					<td>{{.Reason}}{{if .DeclaredBy}} <span class="small">— {{.DeclaredBy}}</span>{{end}}</td>
+				</tr>
+			{{end}}
+			</tbody>
+		</table>
+		</div>
+	{{end}}
+{{end}}
+{{end}}
+
+{{define "notification-settings"}}{{if .Data.Notifications.UnknownFields}}<p class="warn">Saved settings contain {{.Data.Notifications.UnknownFields}} fields this version does not understand. These fields are preserved when saving. Use a compatible newer version to manage them.</p>{{end}}<h2>Notification delivery</h2><p>Delivery adapters are unavailable in Community. Saved settings, credentials and delivery history are retained. No notifications are sent from this edition.</p>{{range .Data.Notifications.Suspensions}}<p><strong>{{.}}: suspended.</strong> Installing an edition with this adapter does not resume delivery. An administrator must explicitly resume future notifications.</p>{{end}}{{end}}
+{{define "account-passkeys"}}{{end}}
+{{define "login-passkey-button"}}{{end}}
+{{define "login-stepup-button"}}{{end}}
+{{define "new-report"}}{{end}}
+{{define "new-report-button"}}{{end}}
+{{define "report-edit-fields"}}{{end}}
+{{define "login-step-passkey"}}<p class="warn">This binary cannot use the enrolled security key. Use an available recovery method or restore an edition that includes it.</p>{{end}}

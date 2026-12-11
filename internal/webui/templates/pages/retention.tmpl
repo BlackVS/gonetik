@@ -1,0 +1,69 @@
+{{define "content"}}
+<p><a href="/ui/admin?tab=backups">Backups</a> / Backup retention</p>
+<h1>Backup retention</h1>
+{{with .Data.PreviewError}}<div id="retention-error" class="banner banner-error">{{.}}</div>{{end}}
+<div class="cols">
+<section>
+<h2>Calendar draft</h2>
+<p>Save settings for review without changing cleanup. Preview uses the values in this form and does not save them.</p>
+{{if .Data.Draft.Revision}}<p class="muted" id="draft-revision">Editing draft revision {{.Data.Draft.Revision}}. <a href="/ui/admin/retention">Reload saved draft</a></p>{{else}}<p class="muted" id="draft-revision">No draft saved. These values do not replace your active policy.</p>{{end}}
+<form id="retention-form" method="post" action="/ui/admin/retention" hx-post="/ui/admin/retention">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Data.Draft.Revision}}">
+<div class="cols">
+<label>Keep last<input type="number" name="keep_last" min="0" step="1" value="{{.Data.Draft.Policy.KeepLast}}" required></label>
+<label>Weekly<input type="number" name="weekly" min="0" step="1" value="{{.Data.Draft.Policy.Weekly}}" required></label>
+<label>Monthly<input type="number" name="monthly" min="0" step="1" value="{{.Data.Draft.Policy.Monthly}}" required></label>
+<label>Yearly<input type="number" name="yearly" min="0" step="1" value="{{.Data.Draft.Policy.Yearly}}" required></label>
+</div>
+<label>Calendar timezone<input name="timezone" value="{{.Data.Draft.Policy.Timezone}}" placeholder="UTC or Europe/Kyiv" required></label>
+<p class="muted small">Zero disables a rule. All four counts at zero keep everything. Rules run in order: last, weekly, monthly, yearly. Each calendar rule adds the newest backup from periods not already covered by earlier rules. Counts are not a hard total cap.</p>
+<p class="muted small">Selection runs separately for each device, binary backups, plain text exports and sensitive text exports. Weeks start Monday; months and years follow the selected timezone. Recovery references and the newest baseline backups remain protected.</p>
+<div class="btn-row"><button class="btn" name="action" value="preview">Preview</button><button class="btn btn-primary" name="action" value="save">Save draft</button></div>
+</form>
+</section>
+<section>
+<h2 id="active-retention">Active policy: {{if eq .Data.Selected.Mode "calendar"}}calendar{{else}}legacy configuration{{end}}</h2>
+<p class="muted">Selection revision {{.Data.Selected.Revision}}{{if .Data.Selected.Revision}} &middot; Selected by {{.Data.Selected.UpdatedBy}} at {{fmtTime .Data.Selected.UpdatedAt}}{{end}}</p>
+{{if eq .Data.Selected.Mode "calendar"}}
+<p>Scheduled cleanup uses the selected copy of draft revision {{.Data.Selected.DraftRevision}}. Editing the draft does not change this policy.</p>
+<table class="kv"><tr><td>Keep last / weekly / monthly / yearly</td><td>{{.Data.Selected.Policy.KeepLast}} / {{.Data.Selected.Policy.Weekly}} / {{.Data.Selected.Policy.Monthly}} / {{.Data.Selected.Policy.Yearly}}</td></tr><tr><td>Timezone</td><td>{{.Data.Selected.Policy.Timezone}}</td></tr></table>
+{{else}}<p>Scheduled cleanup uses the configured age and copy limits below.</p>{{end}}
+<h2>Legacy configuration{{if eq .Data.Selected.Mode "calendar"}} (inactive){{end}}</h2>
+<table class="kv">
+<tr><td>Changed text snapshots</td><td>{{.Data.Legacy.ChangedDays}} days</td></tr>
+<tr><td>Unchanged text snapshots</td><td>{{.Data.Legacy.UnchangedDays}} days</td></tr>
+<tr><td>Binary backups</td><td>{{.Data.Legacy.BinaryDays}} days, keep last {{.Data.Legacy.BinaryKeepLast}}</td></tr>
+<tr><td>Audit log (separate)</td><td>{{.Data.Legacy.AuditDays}} days</td></tr>
+</table>
+{{if .Data.SavedDraftRevision}}
+<form id="retention-activate" method="post" action="/ui/admin/retention/activate" hx-post="/ui/admin/retention/activate" hx-target="#modal">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_revision" value="{{.Data.SavedDraftRevision}}"><input type="hidden" name="selection_revision" value="{{.Data.Selected.Revision}}">
+<p>Activation uses the saved draft only. Review its fresh preview in the confirmation before selecting it for scheduled cleanup.</p>
+<button class="btn btn-danger">Activate saved draft</button>
+</form>
+{{else}}<p>Save a draft to enable calendar activation.</p>{{end}}
+{{if eq .Data.Selected.Mode "calendar"}}
+<form id="retention-legacy" method="post" action="/ui/admin/retention/legacy" hx-post="/ui/admin/retention/legacy" hx-target="#modal">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="selection_revision" value="{{.Data.Selected.Revision}}">
+<button class="btn btn-danger">Return to legacy settings</button>
+</form>
+{{end}}
+</section>
+</div>
+{{if .Data.Issues}}
+<h2>Recovery references need attention</h2>
+<p>These references need explicit repair before a valid preview can be produced. Inspect the linked plan and its backups; this page cannot clear references or reconstruct missing backups.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Invalid recovery references"><table class="grid"><thead><tr><th>Plan</th><th>Device ID</th><th>Artifact</th><th>Problem</th></tr></thead><tbody>
+{{range .Data.Issues}}<tr><td><a href="/ui/changes/{{.PlanID}}">Plan {{.PlanID}}</a></td><td>{{.DeviceID}}</td><td>{{.Kind}} #{{.ArtifactID}}</td><td>{{if eq .Reason "missing"}}Backup is missing{{else}}Backup belongs to device {{.ArtifactDeviceID}}{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{end}}
+{{if and .Data.Preview (not .Data.PreviewError)}}
+<h2>Advisory preview</h2>
+<p id="retention-summary">{{.Data.Keep}} keep · {{.Data.Delete}} would delete. No backups were deleted. Preview generated {{fmtTime .Data.PreviewAt}}.</p>
+<p class="muted small">These are decisions for the submitted form values, not the active cleanup policy. Refresh the preview after editing values or when backups change. Backup timestamps below are UTC.</p>
+<div class="table-wrap widget" id="retention-preview" tabindex="0" role="region" aria-label="Retention preview"><table class="grid retention-preview-table"><thead><tr><th>Device ID</th><th>Backup</th><th>Created (UTC)</th><th>Decision</th><th>Reasons</th></tr></thead><tbody>
+{{range .Data.Decisions}}<tr><td>{{.Artifact.DeviceID}}</td><td>{{.Artifact.Kind}} #{{.Artifact.ID}}{{if eq .Artifact.Kind "text"}} ({{if .Artifact.Sensitive}}sensitive{{else}}plain{{end}}){{end}}</td><td>{{.Artifact.TakenAt.UTC.Format "2006-01-02 15:04"}}</td><td>{{if .Keep}}<span class="pill pill-ok">Keep</span>{{else}}<span class="pill pill-idle">Would delete</span>{{end}}</td><td>{{join .Reasons ", "}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No stored backups to preview.</td></tr>{{end}}
+</tbody></table></div>
+{{end}}
+{{end}}

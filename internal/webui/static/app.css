@@ -1,0 +1,611 @@
+/* gonetik web UI — an ops dashboard: left sidebar, dense tables, status
+   pills, monospace diff panes. Function over decoration, dark by default
+   with a light fallback. Hand-written, no framework. */
+
+/* Single-source theme tokens via light-dark(): with no data-theme attribute
+   the page follows the OS; the sidebar toggle pins light or dark by setting
+   data-theme (persisted in localStorage, applied pre-paint in layout.tmpl).
+   color-scheme also flips native form controls and scrollbars. */
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#e2e7ee, #0f1419);
+	--bg2: light-dark(#fbfcfd, #1a2027);
+	--bg3: light-dark(#d8dfe8, #232b35);
+	--line: light-dark(#c3ccd8, #2c3540);
+	--fg: light-dark(#1c2530, #d7dee7);
+	--muted: light-dark(#55657a, #8695a6);
+	--accent: light-dark(#2b7fd4, #4a9eff);
+	--accent2: light-dark(#1a5fa8, #2b7fd4);
+	--nav-active-bg: light-dark(#d6e8fb, #18334f);
+	--ok: #3fb950; --bad: #f85149; --busy: #d29922; --idle: #6e7681;
+	--tile-ok: light-dark(#18732c, #3fb950);
+	--tile-bad: light-dark(#b42318, #f85149);
+	--tile-warn: light-dark(#805b00, #d29922);
+	/* Diff colors are their own tokens, not --ok/--bad: a status pill is a
+	   small badge on a panel, a diff line is hundreds of rows of monospace on
+	   a dark pane, and the two want different saturation. Carried by the TEXT,
+	   with no row tint — a row-tinted diff turns a long config export into two
+	   walls of color and stops distinguishing anything. */
+	--diff-add: light-dark(#116329, #56d364);
+	--diff-del: light-dark(#a40e26, #ff7b72);
+	/* Config syntax (see syntax.go — the tokenizing is server-side). Tuned so
+	   the structure of an /export reads at a glance: where you are (path), what
+	   it does (cmd), and what it sets (prop/val). The scheme is switchable
+	   (data-syntax on :root, picked in the sidebar) because reading config is
+	   most of what this UI is for, and how loud that should be is taste. Each
+	   scheme defines both halves of light-dark() — the color theme and the
+	   syntax scheme are independent choices. */
+	--syn-path: light-dark(#0550ae, #79c0ff);
+	--syn-cmd: light-dark(#cf222e, #ff7b72);
+	--syn-prop: light-dark(#8250df, #d2a8ff);
+	--syn-val: light-dark(#0a3069, #a5d6ff);
+	--syn-str: light-dark(#0a3069, #a5d6ff);
+	--syn-comment: light-dark(#6e7781, #8b949e);
+	/* Config panes: face and size are the operator's call. This is the surface
+	   they actually read — a /export runs to hundreds of lines — and the right
+	   monospace face is a matter of what is installed and what their eyes like.
+	   Only locally-installed faces are offered: the binary ships no webfonts and
+	   fetches nothing (see VENDOR.md), so every stack ends in `monospace`, which
+	   is the guaranteed fallback if a face is missing. */
+	--conf-font: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+	--conf-size: 12.5px;
+	--radius: 6px;
+}
+:root[data-conf-font="cascadia"] { --conf-font: "Cascadia Mono", "Cascadia Code", Consolas, monospace; }
+:root[data-conf-font="jetbrains"] { --conf-font: "JetBrains Mono", "Fira Code", Consolas, monospace; }
+:root[data-conf-font="ibm"] { --conf-font: "IBM Plex Mono", "DejaVu Sans Mono", Consolas, monospace; }
+:root[data-conf-font="courier"] { --conf-font: "Courier New", Courier, monospace; }
+:root[data-conf-size="sm"] { --conf-size: 11.5px; }
+:root[data-conf-size="lg"] { --conf-size: 14px; }
+:root[data-conf-size="xl"] { --conf-size: 16px; }
+
+/* muted — grey text with quiet accents; the config reads as prose, structure
+   only whispers. Closest to Unimus. */
+:root[data-syntax="muted"] {
+	--syn-path: light-dark(#334155, #93a4b8);
+	--syn-cmd: light-dark(#475569, #7e8ea3);
+	--syn-prop: light-dark(#0f766e, #6fb3ab);
+	--syn-val: light-dark(#334155, #b9c4d0);
+	--syn-str: light-dark(#334155, #b9c4d0);
+	--syn-comment: light-dark(#94a3b8, #6b7785);
+}
+/* claude — the warm palette of the Claude Code CLI: terracotta for structure,
+   amber for the verbs, sage for the values, everything else stepping back.
+   Reads well on a dark pane for a long time, which is the actual test. */
+:root[data-syntax="claude"] {
+	--syn-path: light-dark(#b4552f, #d97757);
+	--syn-cmd: light-dark(#946228, #e0a458);
+	--syn-prop: light-dark(#3f6b7d, #8fb8c9);
+	--syn-val: light-dark(#4a6b45, #a8c5a0);
+	--syn-str: light-dark(#4a6b45, #a8c5a0);
+	--syn-comment: light-dark(#8a8279, #7d7469);
+}
+/* solarized — the classic low-contrast palette. */
+:root[data-syntax="solarized"] {
+	--syn-path: light-dark(#268bd2, #268bd2);
+	--syn-cmd: light-dark(#859900, #859900);
+	--syn-prop: light-dark(#b58900, #b58900);
+	--syn-val: light-dark(#2aa198, #2aa198);
+	--syn-str: light-dark(#2aa198, #2aa198);
+	--syn-comment: light-dark(#93a1a1, #586e75);
+}
+/* mono — no color at all: weight and dimming carry the structure. For anyone
+   who finds a colored config harder to read than a plain one. */
+:root[data-syntax="mono"] {
+	--syn-path: var(--fg);
+	--syn-cmd: var(--fg);
+	--syn-prop: var(--fg);
+	--syn-val: var(--muted);
+	--syn-str: var(--muted);
+	--syn-comment: var(--muted);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+/* Reserve the scrollbar's gutter permanently. Without it the page shifts
+   sideways whenever the scrollbar comes or goes, which it does constantly
+   here: a flash banner makes the page taller (scrollbar appears, everything
+   slides left), and opening a modal <dialog> makes the browser suppress the
+   scrollbar (everything slides back). The action you just took jitters the
+   layout under your cursor. */
+html { scrollbar-gutter: stable; }
+html, body { margin: 0; height: 100%; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 100; background: var(--bg2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 12px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Text fields get a soft ring instead of that hard outline. A text input ALWAYS
+   matches :focus-visible when focused — the spec says so, because it takes
+   keyboard input — so a dialog that helpfully drops the cursor into its field
+   (the type-to-confirm box) greeted you with a bright frame you never asked
+   for. The focus is still unmistakable, it just stops shouting. Buttons and
+   links keep the hard outline: that is where keyboard navigation needs to be
+   obvious. */
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+body {
+	font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+	background: var(--bg); color: var(--fg);
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+h1 { font-size: 20px; margin: 0 0 16px; }
+h2 { font-size: 15px; margin: 24px 0 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+h3 { font-size: 14px; margin: 16px 0 8px; }
+
+/* Layout */
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.sidebar {
+	background: var(--bg2); border-right: 1px solid var(--line);
+	display: flex; flex-direction: column; padding: 16px 0;
+	/* viewport-fixed: the footer stays put no matter how tall the page is */
+	position: sticky; top: 0; height: 100vh; overflow-y: auto;
+}
+.sidebar .nav-toggle { display: none; }
+.brand { font-weight: 700; font-size: 18px; padding: 0 20px 16px; }
+.brand a { color: var(--fg); }
+.sidebar nav { display: flex; flex-direction: column; flex-shrink: 0; padding-bottom: 12px; }
+.nav-group { display: flex; flex-direction: column; }
+.nav-group + .nav-group { margin-top: 24px; }
+.nav-heading { margin: 0 12px 6px; padding: 6px 8px; font-size: 12px; font-weight: 750; color: var(--fg); background: var(--bg3); border-bottom: 1px solid var(--line); border-radius: var(--radius); }
+.sidebar nav a { padding: 4px 20px; color: var(--muted); border-left: 3px solid transparent; }
+.sidebar nav a:hover { background: var(--bg3); text-decoration: none; color: var(--fg); }
+.sidebar nav a.active { color: var(--fg); border-left-color: var(--accent); background: var(--nav-active-bg); }
+/* Sidebar footer: an identity block (avatar + actor) above the controls.
+   The controls read at body size — they are links, not labels — while the
+   theme/version line stays quiet. */
+.sidebar-footer { margin-top: auto; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); margin-left: 8px; margin-right: 8px; }
+.who { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: var(--radius); color: var(--fg); }
+.who:hover { background: var(--bg3); text-decoration: none; }
+.who-avatar {
+	flex: 0 0 26px; height: 26px; border-radius: 50%;
+	background: var(--accent2); color: #fff;
+	display: flex; align-items: center; justify-content: center;
+	font-size: 12px; font-weight: 700; text-transform: uppercase;
+}
+.who-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.who-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-kind { font-size: 11px; color: var(--muted); }
+/* Stacked, full-width controls: Account is a quiet default, Log out carries
+   a warm tint so leaving is never a mis-click. Both are real .btn buttons
+   (see below) — restyling them from scratch here is how the shared button
+   look drifts. */
+.footer-actions { display: flex; flex-direction: column; gap: 4px; }
+.footer-actions form { display: block; }
+/* Account and Settings are secondary: rarely used, and sitting directly under
+   the nav you use constantly. At full --fg they shouted as loudly as the page
+   you are actually on. They brighten on hover, so they still read as live. */
+.footer-actions .btn:not(.btn-warn) { color: var(--muted); }
+.footer-actions .btn:not(.btn-warn):hover,
+.footer-actions .btn:not(.btn-warn):focus-visible { color: var(--fg); border-color: var(--accent); }
+/* The version gets its own line at the bottom: it is a label, not a control,
+   and sharing a row with the pickers made all three cramped and unreadable. */
+.footer-meta { padding: 6px 4px 0; font-size: 11px; color: var(--muted); text-align: center; }
+.main { padding: 24px 32px; max-width: 1200px; min-width: 0; }
+/* Swap slot for full-page re-renders (see render() in webui.go); must never
+   affect layout, notably .login-wrap's flex centering. */
+#page { display: contents; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.access-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+/* Tablet: the sidebar becomes a sticky top bar with a menu toggle, and
+   touch targets grow. Tables scroll inside their .table-wrap containers. */
+@media (max-width: 900px) {
+	.app { display: block; }
+	.sidebar { flex-direction: row; flex-wrap: wrap; align-items: center;
+		z-index: 10; padding: 8px 16px; height: auto; overflow-y: visible;
+		border-right: none; border-bottom: 1px solid var(--line); }
+	.brand { padding: 0; }
+	.sidebar .nav-toggle { display: inline-block; margin-left: auto; }
+	.sidebar nav, .sidebar-footer { display: none; }
+	.sidebar.open { max-height: 100dvh; overflow-y: auto; }
+	.sidebar.open nav { display: flex; flex-direction: column; width: 100%; }
+	.sidebar.open .sidebar-footer { display: flex; width: 100%; padding: 8px 4px 0; }
+	.main { padding: 16px; }
+	.cols { grid-template-columns: 1fr; }
+	.btn { padding: 10px 14px; }
+	.btn-sm { padding: 8px 10px; }
+	.sidebar nav a { padding: 12px 20px; }
+	.tab { padding: 12px 14px; }
+}
+
+/* Tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.tile { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.tile-n { font-size: 26px; font-weight: 700; }
+.tile-l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+.busy, .warn { color: var(--busy); }
+.tile-n.ok { color: var(--tile-ok); }
+.tile-n.bad { color: var(--tile-bad); }
+.tile-n.busy, .tile-n.warn { color: var(--tile-warn); }
+
+/* Tables */
+table.grid { width: 100%; border-collapse: collapse; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+table.grid th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 12px; background: var(--bg3); border-bottom: 1px solid var(--line); }
+/* The ▲/▼ sort indicator sits in a slot that is always present, even on the
+   columns that are not sorted. Rendering it only on the active column made the
+   header wider the moment you sorted, so the column — and everything right of
+   it — jumped sideways under the cursor that had just clicked it. Decorative:
+   aria-sort on the <th> is what actually conveys this. */
+table.grid th .sort-ind { display: inline-block; width: 1em; text-align: center; }
+table.grid td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.grid tr:last-child td { border-bottom: none; }
+table.grid tr.clickable:hover { background: var(--bg3); cursor: pointer; }
+table.kv { border-collapse: collapse; }
+table.kv td { padding: 4px 16px 4px 0; }
+table.kv td:first-child { color: var(--muted); }
+.table-wrap { overflow-x: auto; }
+pre.diff.security-evidence { white-space: pre-wrap; overflow-wrap: anywhere; max-width: min(65ch, calc(100vw - 80px)); }
+.security-evidence-panel { width: min(65ch, calc(100vw - 80px)); min-width: 280px; overflow-wrap: anywhere; }
+
+/* Panels: card surface for dashboard kv/link sections (same language as
+   tiles and grid tables) */
+.panel { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.panel table.kv { width: 100%; }
+.panel table.kv td { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.panel table.kv tr:last-child td { border-bottom: none; }
+.panel table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.panel .linklist { margin: 0; }
+.panel .linklist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.panel .linklist li:last-child { border-bottom: none; }
+.dash-cols { gap: 20px 12px; } /* match .tiles' gap so the columns align with the tile grid */
+
+/* Pager & client-side table filter */
+.pager { display: flex; align-items: center; gap: 14px; margin: 12px 0; font-size: 13px; color: var(--muted); }
+.table-filter { width: 220px; }
+/* Trailing action column: shrink to its button(s) so the data columns get the
+   width instead of it. A .btn-row cell must keep its buttons on one line —
+   wrapping inside a shrunk cell would stack them. */
+table.grid td.col-action { width: 1%; white-space: nowrap; text-align: right; }
+table.grid td.col-action.btn-row { flex-wrap: nowrap; }
+
+/* Resizable widgets: native resize handle; app.js persists the height per
+   widget id and applies viewport-fitting defaults */
+/* A widget is its own scroll container, so it has its own scrollbar — and its
+   own version of the page-level jitter: when the rows change (a peer toggled,
+   an SSE refresh) the content crosses the widget's height and the inner
+   scrollbar appears or vanishes, sliding the table sideways inside the frame.
+   Reserve that gutter too; `html` above only covers the page's own scrollbar. */
+.widget { resize: vertical; overflow: auto; scrollbar-gutter: stable; min-height: 96px; max-height: 85vh; }
+.widget table.grid th { position: sticky; top: 0; z-index: 1; }
+
+/* Pills & tags */
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: lowercase; }
+.pill-ok { background: rgba(63,185,80,.15); color: var(--ok); }
+.pill-bad { background: rgba(248,81,73,.15); color: var(--bad); }
+.pill-busy { background: rgba(210,153,34,.15); color: var(--busy); }
+.pill-idle { background: rgba(110,118,129,.18); color: var(--idle); }
+.tag { display: inline-block; background: var(--bg3); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-right: 4px; font-size: 12px; }
+
+/* Buttons & forms */
+/* line-height is explicit because .btn is worn by both <a> and <button>: an
+   anchor inherits the body's 1.5, a button's UA default is `normal` (~1.2), so
+   without this the Account link stood ~4px taller than the Settings and Log out
+   buttons stacked beneath it. Anything that can be either element has to state
+   its own metrics. */
+.btn { display: inline-block; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 12px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.btn:hover { border-color: var(--accent); text-decoration: none; }
+.btn-primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+/* Danger buttons rest muted (rows full of delete buttons shouldn't shout);
+   the full red arrives on hover/focus, where the affordance matters. */
+.btn-danger { background: transparent; border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); color: color-mix(in srgb, var(--bad) 55%, var(--muted)); }
+.btn-danger:hover, .btn-danger:focus-visible { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-sm { padding: 3px 8px; font-size: 12px; }
+/* Full-width stacked button (sidebar footer); font-family: inherit because a
+   <button> does not inherit it the way an <a> does. */
+.btn-block { display: block; width: 100%; text-align: center; font-family: inherit; }
+/* Warm variant: a step you take deliberately (log out), not a destructive one. */
+.btn-warn { color: var(--busy); border-color: color-mix(in srgb, var(--busy) 35%, var(--line)); }
+.btn-warn:hover, .btn-warn:focus-visible { background: var(--busy); border-color: var(--busy); color: var(--bg); }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* A form inside a button row is a layout wrapper, not a block: without this its
+   contents stack and its button sits below the buttons beside it (Apply carries
+   two checkboxes, so it was the one that fell out of line). */
+.btn-row form { display: flex; gap: 8px; align-items: center; }
+.inline-controls .check { white-space: nowrap; }
+.linklike { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
+/* Settings dialog: label/control pairs, both controls the same width so the
+   dialog reads as a form rather than a pile of widgets. These were once wedged
+   into the sidebar footer beside the version string, at 11px — fine for a
+   static label, unreadable for something you have to aim at. */
+.settings-grid { display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; align-items: center; margin: 16px 0; }
+.settings-grid label { color: var(--muted); font-size: 13px; }
+.settings-grid select { width: 100%; font: inherit; font-size: 13px; padding: 7px 9px;
+	background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.settings-grid select:hover { border-color: var(--accent); }
+/* The dropdown list is painted by the OS, not by us: it follows `color-scheme`,
+   which the pinned themes set on :root. Colour the options explicitly too, so a
+   theme pinned against the system's (light page on a dark OS) doesn't leave the
+   popup in the system's scheme while the page is in ours. */
+.settings-grid select option { background: var(--bg2); color: var(--fg); }
+#settings pre.conf { max-height: none; margin-top: 4px; }
+label { display: block; margin: 8px 0; color: var(--muted); font-size: 13px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); }
+input, select, textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; font: inherit; margin-top: 3px; }
+label.check input { width: auto; margin: 0; }
+.inline-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 12px 0; }
+.inline-form input, .inline-form select { width: auto; }
+/* A caption-beside-field label is a flex row, not an inline box: as inline
+   content the field's line box carries the caption's descender below the
+   field, so buttons on the same flex-end row sat a few px lower than the
+   input (visible next to the passkey/security-key pair). */
+.inline-form label { margin: 0; display: inline-flex; align-items: center; gap: 6px; }
+.inline-form label input, .inline-form label select { margin-top: 0; }
+/* Full-size buttons on these rows take the input's vertical metrics: a .btn
+   is 13px*1.4 + 12px padding + 2px border ≈ 32px against the input's
+   13px*1.5 + 14px + 2px ≈ 36px, and with the row bottom-aligned the ~4px
+   difference reads as "the button sits low". .btn-sm stays compact. */
+.inline-form .btn:not(.btn-sm) { padding-top: 7px; padding-bottom: 7px; line-height: 1.5; }
+.admin-groups { min-width: 0; }
+.group-card { padding: 12px; margin-bottom: 12px; }
+.group-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.group-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.group-member-scroll { max-height: 320px; overflow-y: auto; margin-bottom: 12px; padding: 0 4px; }
+.group-search label { margin-bottom: 0; }
+.group-search-count { margin: 4px 0 8px; }
+.group-member-list { list-style: none; margin: 0; padding: 0; }
+.group-member-list li[hidden] { display: none; }
+.group-member-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.group-member-list a { min-width: 0; overflow-wrap: anywhere; }
+.group-member-list form { margin: 0; flex-shrink: 0; }
+.group-management { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.group-delete { display: flex; align-items: flex-end; gap: 8px; }
+.group-delete label { flex: 1; min-width: 0; margin: 0; }
+.group-controls, .group-members { display: flex; align-items: flex-end; gap: 8px; }
+.group-controls form { margin: 0; }
+.group-members { flex: 1; min-width: 0; }
+.group-members label { flex: 1; min-width: 0; margin: 0; }
+.group-members select { min-width: 0; }
+.group-controls .btn { min-height: 36px; }
+.group-create { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin: 12px 0; }
+.group-create input, .group-create label { margin: 0; }
+@media (max-width: 600px) {
+	.group-member-list li, .group-delete { flex-direction: column; align-items: stretch; }
+	.group-member-list button { width: 100%; }
+	.group-controls, .group-members { flex-direction: column; align-items: stretch; }
+	.group-controls form { width: 100%; }
+	.group-controls .btn { width: 100%; }
+	.group-create { grid-template-columns: minmax(0, 1fr); }
+}
+fieldset { border: 1px solid var(--line); border-radius: var(--radius); margin: 10px 0; }
+legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
+.stack { display: flex; flex-direction: column; gap: 4px; min-width: 380px; }
+.stack.setup-form { min-width: 0; }
+.setup-command-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.setup-command-row pre.conf { flex: 1; min-width: 0; }
+.setup-command-row .btn { flex-shrink: 0; display: inline-flex; align-items: center; }
+
+/* Tabs */
+/* Device page: Facts is a short key-value list, but the tabs below it hold the
+   wide tables (snapshots, backups, peers). Side by side in a 1fr/1fr grid the
+   tables were squeezed into half the window while Facts sat in a mostly empty
+   column, so they stack: Facts as a compact strip on top — values left, the
+   action buttons right — and the tables get the full width. */
+.facts { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-start; justify-content: space-between; }
+.facts h2 { flex-basis: 100%; margin: 0; }
+.facts .btn-row { justify-content: flex-end; }
+.facts .kv .btn-row { justify-content: flex-start; }
+.facts .kv .inline-form { margin: 0; }
+.facts .kv .device-version-action { width: 100%; min-height: 24px; padding: 1px 8px; line-height: 18px; white-space: nowrap; }
+.device-data { margin-top: 28px; }
+.device-data .tabs { flex-wrap: wrap; }
+
+/* Type-to-confirm field in the destructive confirm dialog. */
+.confirm-type { display: block; margin: 16px 0 4px; font-size: 13px; color: var(--muted); }
+.confirm-type code { color: var(--fg); font-weight: 600; }
+.confirm-type input { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; font: inherit;
+	background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); }
+.confirm-type input:focus-visible { border-color: var(--accent); }
+.modal-actions .btn[disabled] { opacity: .45; cursor: not-allowed; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.tab { background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); padding: 8px 14px; cursor: pointer; font: inherit; }
+.admin-tabs { flex-wrap: wrap; }
+.admin-tabs .tab { text-decoration: none; }
+.admin-group-content { max-width: 920px; }
+.tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+.tabpane.hidden { display: none; }
+
+/* Diff & config panes */
+pre.diff, pre.conf { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; overflow-x: auto;
+	font-family: var(--conf-font); font-size: var(--conf-size); line-height: 1.45; white-space: pre; }
+pre.diff { max-height: 70vh; }
+.snapshot-config { max-height: 70vh; overflow: auto; }
+/* Direct children only. Each LINE is a span, but a line now contains a nested
+   span for the +/- gutter — and `pre.diff span` matched that too, turning the
+   marker into a block and pushing every config line onto its own second row.
+   (It also out-specifies .d-mark's own display, so the marker could not fix it
+   from its side.) */
+pre.diff > span { display: block; }
+/* Diff: the config text stays neutral and readable; the +/- gutter and a thin
+   left stripe carry the add/remove signal. Coloring whole lines bright red and
+   green turned a long export into two walls of color — at which point the color
+   has stopped distinguishing anything, and the thing you actually came to read
+   (the config) is the thing that got harder to read. */
+.d-path { font-weight: 700; margin-top: 6px; color: var(--fg); }
+.d-mark { display: inline-block; width: 1.4em; font-weight: 700; }
+.d-add, .d-del, .d-ctx { color: var(--fg); border-left: 2px solid transparent; padding-left: 6px; }
+/* A quiet wash, not a fill: enough to see the shape of a change block from
+   across the room, faint enough that the config text on top of it is still the
+   thing you are reading. The bright 100% fills this replaced turned a long
+   export into two walls of colour. */
+.d-add { border-left-color: var(--diff-add); background: color-mix(in srgb, var(--diff-add) 10%, transparent); }
+.d-del { border-left-color: var(--diff-del); background: color-mix(in srgb, var(--diff-del) 10%, transparent); }
+.d-add .d-fragment { background:color-mix(in srgb,var(--diff-add) 30%,transparent); text-decoration:underline; text-decoration-color:var(--diff-add); }
+.d-del .d-fragment { background:color-mix(in srgb,var(--diff-del) 30%,transparent); text-decoration:underline; text-decoration-color:var(--diff-del); }
+.d-add .d-mark { color: var(--diff-add); }
+.d-del .d-mark { color: var(--diff-del); }
+/* Context lines sit back: they are there for orientation, not for reading. Dim
+   with opacity rather than by overriding the color — a flat --muted would wipe
+   out the syntax colors the tokens carry. */
+.d-ctx { opacity: .75; }
+.d-hunk { color: var(--accent); padding-left: 6px; }
+
+/* Config syntax highlighting (pre.conf). The diff pane deliberately does NOT
+   use these: there, colour means added/removed, and a line cannot say both
+   "this changed" and "this is a property name" in one hue. */
+.s-path { color: var(--syn-path); font-weight: 600; }
+.s-cmd { color: var(--syn-cmd); }
+.s-prop { color: var(--syn-prop); }
+.s-val { color: var(--syn-val); }
+.s-str { color: var(--syn-str); }
+.s-comment { color: var(--syn-comment); font-style: italic; }
+.s-section { color: var(--syn-path); font-weight: 600; }
+.diff-pick { display: grid; gap: 8px; margin: 12px 0 16px; }
+.diff-pick .inline-form { margin: 0; }
+.diff-pick .diff-device { width: 200px; }
+.diff-pick .diff-snap { width: 300px; }
+.diff-pick .inline-form label { flex-wrap: wrap; max-width: 100%; }
+.diff-pick .inline-form select { max-width: 100%; min-width: 0; }
+.qr { display: block; margin: 12px 0; image-rendering: pixelated; width: 240px; height: 240px; background: #fff; padding: 8px; border-radius: var(--radius); }
+
+/* Loading feedback: a form mid-request spins its buttons and blocks resubmit.
+   Scoped to form.htmx-request (never bare .htmx-request) so SSE-refreshing
+   containers don't spin their descendants. */
+@keyframes spin { to { transform: rotate(360deg); } }
+/* The spinner must not change the button's box. It used to be an inline
+   ::after, which widened the button mid-request — and in a table that is not
+   cosmetic: td.col-action is width:1%/nowrap, so a wider button steals width
+   from every other column and the whole table slides sideways, then slides
+   back when the response lands. Keep the label occupying its space (so the
+   width is pinned by the same text as always) but stop painting it, and lay
+   the spinner over the top. -webkit-text-fill-color, not `color`, so
+   currentColor still resolves to the real text color for the spinner's border
+   — which matters for .btn-primary, whose label is white on accent. */
+form.htmx-request button { pointer-events: none; opacity: .7; position: relative; -webkit-text-fill-color: transparent; }
+form.htmx-request button::after {
+	content: ""; position: absolute; inset: 0; margin: auto;
+	width: .8em; height: .8em;
+	border: 2px solid currentColor; border-right-color: transparent;
+	border-radius: 50%; animation: spin .6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	form.htmx-request button::after { animation: none; border-right-color: currentColor; opacity: .5; }
+}
+
+/* Banners & modal */
+.banner { padding: 10px 14px; border-radius: var(--radius); margin: 0 0 16px; transition: opacity .4s; }
+.banner.fading { opacity: 0; }
+.banner-error { background: rgba(248,81,73,.12); border: 1px solid var(--bad); color: var(--bad); }
+.banner-ok { background: rgba(63,185,80,.12); border: 1px solid var(--ok); color: var(--ok); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+dialog { background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 22px; max-width: 90%; max-height: 85vh; overflow-y: auto; }
+dialog.modal { width: min(560px, 90vw); }
+dialog::backdrop { background: rgba(0,0,0,.55); }
+details.hint summary { color: var(--muted); cursor: pointer; margin: 8px 0; }
+.linklist { list-style: none; padding: 0; margin: 4px 0; }
+.linklist li { padding: 3px 0; }
+
+/* Login */
+/* A COLUMN, not a row. #flash and #page are both children of .login-wrap, so as
+   a row the banner became a flex item *beside* the card and shoved the login box
+   sideways the moment a message appeared. The message belongs above the card,
+   the same place it sits inside the app. */
+.login-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+/* :has(.banner), not :empty — the slot always holds template whitespace, so it
+   is never truly empty; what matters is whether a banner landed in it. */
+.login-wrap #flash { width: 360px; max-width: 100%; }
+.login-wrap #flash:has(.banner) { margin-bottom: 16px; }
+.login-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 32px; width: 360px; }
+.login-card h1 { margin-bottom: 4px; }
+.login-card .btn { width: 100%; margin-top: 8px; }
+.login-step { margin-top: 8px; }
+.login-alt { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* Six digits, centered. The trailing letter-space sits after the last digit
+   and pushes the run off-centre, so text-indent cancels it. */
+.otp-input {
+	font-size: 18px; letter-spacing: .28em; text-indent: .28em; text-align: center;
+	font-family: "SFMono-Regular", Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+/* Inputs inside .inline-form are width:auto, so a label's text would sit
+   beside its field; stack-label puts the caption back above it. */
+.inline-form label.stack-label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.inline-form label.stack-label .otp-input { width: 170px; margin-top: 0; }
+.login-card .qr { width: 200px; height: 200px; margin: 12px auto; }
+/* Coverage cells contain timestamps and per-schedule results. Keep them readable
+   on narrow screens inside the existing keyboard-accessible scroll region. */
+.backup-coverage-table { min-width: 60rem; }
+.coverage-scroll { max-height: 60vh; overflow: auto; scrollbar-gutter: stable; }
+.coverage-scroll th { position: sticky; top: 0; z-index: 1; }
+.coverage-filter { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.coverage-filter label { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.coverage-filter input { margin: 0; }
+.coverage-filter { align-items: center; }
+.coverage-filter input { width: min(240px, 100%); }
+.coverage-filter .btn { font: inherit; padding: 7px 12px; }
+.coverage-details summary { cursor: pointer; color: var(--accent); white-space: nowrap; }
+table.backup-coverage-table td { vertical-align: top; white-space: nowrap; }
+.coverage-details[open] { width: min(22rem, calc(100vw - 80px)); white-space: normal; overflow-wrap: anywhere; }
+.coverage-details h3 { margin: 12px 0 6px; }
+.coverage-counts { margin-bottom: 12px; }
+.retention-preview-table { min-width: 48rem; }
+.retention-preview-table td:nth-child(3) { white-space: nowrap; }
+
+.device-group-picker { max-height: 240px; overflow-y: auto; }
+.device-group-picker .check { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+
+.stack.device-group-form { min-width: 0; max-width: 560px; }
+
+.stack.target-form { min-width: 0; }
+.target-form .device-group-picker { min-width: 0; }
+
+/* Keep a schedule readable while its table scrolls on narrow screens. */
+.job-cron { white-space: nowrap; }
+
+
+.dash-cols > section { min-width: 0; }
+
+.run-details { max-width: 760px; }
+.run-details td { overflow-wrap: anywhere; }
+pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none; }
+
+.job-editor { max-width: 720px; }
+.recovery-evidence td, .recovery-evidence th, .recovery-evidence code { overflow-wrap: anywhere; }
+.recovery-evidence .check { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.recovery-evidence table.grid { min-width: 640px; }
+#recovery-targets table { min-width: 800px; }
+.instance-settings .stack { min-width: 0; }
+.instance-settings dd { overflow-wrap: anywhere; }
+/* Whole-service backup card: failure text, object keys and operation IDs wrap inside it. */
+.instance-backup { max-width: 760px; }
+.instance-backup table.kv td:first-child { width: 11em; }
+.instance-backup table.kv td:last-child { text-align: left; font-weight: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .instance-backup table.kv td:first-child { width: 6.5em; } }
+
+/* Update progress remains readable on narrow screens. */
+a.tile { color: var(--fg); text-decoration: none; }
+a.tile:hover { border-color: var(--accent); }
+.campaign-progress { margin-top: 1rem; padding: 1rem; }
+.update-steps { padding-left: 1.4rem; }
+.update-steps li { padding: .5rem 0; }
+.update-steps strong { display: block; color: var(--muted); }
+.update-steps .step-ok { color: var(--tile-ok); }
+.update-steps .step-bad { color: var(--tile-bad); }
+.update-steps .step-warn { color: var(--tile-warn); }
+
+/* Keep fleet triage rows readable inside their bounded horizontal scroll region. */
+.security-fleet-table { min-width: 48rem; }
+.security-fleet-table td { vertical-align: top; }
+.security-fleet-table th:first-child,
+.security-fleet-table td:first-child { min-width: 12rem; white-space: nowrap; }
+.security-fleet-table td:nth-child(3) { white-space: nowrap; }
+
+.security-filters .tile[aria-current="page"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--bg3); }
+.security-page-head { flex-wrap: wrap; margin-bottom: 12px; }
+
+.security-recheck, .config-check-recovery { padding: 16px; margin: 16px 0; }
+@media (max-width: 900px) {
+	.security-recheck .btn, .config-check-actions .btn { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* Public SSH fingerprints must remain readable on narrow device pages. */
+#ssh-identity-status { grid-column: 1 / -1; min-width: 0; }
+.ssh-identity-warning dd { margin-inline-start: 0; margin-bottom: .5rem; }
+.ssh-identity-warning code { overflow-wrap: anywhere; white-space: normal; }

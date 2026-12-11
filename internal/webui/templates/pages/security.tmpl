@@ -1,0 +1,56 @@
+{{define "content"}}
+<div class="page-head security-page-head"><h1>Vulnerabilities</h1><a class="btn" href="/ui/jobs">Scheduled checks</a></div>
+<nav class="tiles security-filters" aria-label="Security filters">
+<a class="tile" href="/ui/security"{{if eq .Data.Filter ""}} aria-current="page"{{end}}><div class="tile-n">All</div><div class="tile-l">routers</div></a>
+<a class="tile" href="/ui/security?filter=affected"{{if eq .Data.Filter "affected"}} aria-current="page"{{end}}><div class="tile-n {{if .Data.Counts.Affected}}bad{{else}}ok{{end}}">{{.Data.Counts.Affected}}</div><div class="tile-l">Affected</div></a>
+<a class="tile" href="/ui/security?filter=recheck"{{if eq .Data.Filter "recheck"}} aria-current="page"{{end}}><div class="tile-n {{if .Data.Counts.NeedsRecheck}}warn{{else}}ok{{end}}">{{.Data.Counts.NeedsRecheck}}</div><div class="tile-l">Needs recheck</div></a>
+<a class="tile" href="/ui/security?filter=conflicts"{{if eq .Data.Filter "conflicts"}} aria-current="page"{{end}}><div class="tile-n {{if .Data.Counts.Conflicts}}warn{{else}}ok{{end}}">{{.Data.Counts.Conflicts}}</div><div class="tile-l">Conflicting evidence</div></a>
+<a class="tile" href="/ui/security?filter=unsupported"{{if eq .Data.Filter "unsupported"}} aria-current="page"{{end}}><div class="tile-n {{if .Data.Counts.Declined}}warn{{else}}ok{{end}}">{{.Data.Counts.Declined}}</div><div class="tile-l">Unsupported conditions</div></a>
+<a class="tile" href="/ui/security?filter=unavailable"{{if eq .Data.Filter "unavailable"}} aria-current="page"{{end}}><div class="tile-n {{if .Data.Counts.Unavailable}}warn{{else}}ok{{end}}">{{.Data.Counts.Unavailable}}</div><div class="tile-l">Unavailable records</div></a>
+</nav>
+<p>Security checks compare recorded router versions with public evidence. They do not scan or modify routers. {{if .Admin}}Create a Security check job in Tasks to refresh sources and assess selected routers.{{else}}An administrator can run a Security check job to refresh sources and assess selected routers.{{end}}</p>
+<p>Needs recheck means missing or stale checks, unknown inventory or incomplete source refreshes. A current check can still contain conflicting evidence, unsupported conditions or unavailable records. These views can overlap; none establishes that a router is secure. Counts reflect saved checks. Open a router for assessment against the latest cached evidence.</p>
+{{if eq .Data.Filter "recheck"}}
+<section class="panel security-recheck" aria-labelledby="security-recheck-title">
+<h2 id="security-recheck-title">How to recheck</h2>
+<p>This view filters saved results; opening it does not start a check.</p>
+{{if .Admin}}
+<ol>
+<li>Open <a href="/ui/jobs">Scheduled jobs</a>. Find a <strong>security_check</strong> job and choose <strong>Edit</strong> to inspect its saved router, group and tag targets.</li>
+<li>Click <strong>Run now</strong> on that job. If there is no suitable job, choose <strong>New job</strong>, select <strong>Security check (public feeds and stored evidence)</strong>, set its schedule and router targets, then create it and click <strong>Run now</strong>. New Security check jobs also run on their saved schedule.</li>
+<li>Wait for the run to finish, inspect its <strong>Details</strong> if it fails, then return here and <a href="/ui/security?filter=recheck">refresh this view</a>.</li>
+</ol>
+<a class="btn" href="/ui/jobs">Open jobs to run a Security check</a>
+<p>If a router's recorded version is missing or outdated, refresh its inventory first from <strong>Devices → router → Update → Check now</strong>, then run the Security check again. Keep configuration backups current for configuration checks.</p>
+<p>If a public source failed, inspect <strong>Public sources</strong> below and the job's run details. Resolve the reported connectivity or source problem, then use <strong>Refresh sources now</strong> and run the Security check again. Routine checks reuse cached evidence for up to six hours; the table below shows when another attempt is eligible.</p>
+{{else}}
+<p>Ask an administrator to run a Security check job targeting these routers. If a recorded version is missing or outdated, ask them to refresh the router inventory first.</p>
+<p>For a failed public source, share its status from <a href="#public-sources">Public sources</a> below with an administrator. They can inspect run details, resolve the source problem, refresh sources and rerun the Security check. Source retry eligibility is shown below.</p>
+{{end}}
+</section>
+{{end}}
+{{if eq .Data.Filter "assessment"}}<p>The combined assessment view includes all unresolved categories. Use the separate filters above to choose the next action.</p>{{end}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Router security checks">
+<table class="grid security-fleet-table"><thead><tr><th>Router</th><th>Recorded version</th><th>Last check</th><th>Automatic findings</th><th>Operator decisions</th></tr></thead><tbody>
+{{range .Data.Rows}}<tr><td><a href="/ui/security/devices/{{.Device.ID}}">{{.Device.Name}}</a></td><td>{{.Device.OSVersion}}</td>
+{{if .Report}}<td>{{fmtTime .Report.CheckedAt}}{{if .Stale}} <span class="pill pill-idle">Needs recheck</span>{{else}} · Checked{{end}}</td><td>{{.Report.Affected}} affected · {{.Report.Conflicts}} conflicting · {{.Report.Declined}} with unsupported conditions · {{.Report.Unavailable}} unavailable · {{.Report.Contextual}} contextual{{if not .Report.SourcesHealthy}} · Incomplete source evidence{{end}}</td>
+{{else}}<td>Not checked</td><td>Not assessed</td>{{end}}<td>{{.ManualApplicable}} applicable &middot; {{.ManualNotApplicable}} not applicable<br><a href="/ui/security/devices/{{.Device.ID}}/decisions">History</a></td></tr>
+{{else}}<tr><td colspan="5">No routers match this view.</td></tr>{{end}}
+</tbody></table></div>
+{{template "pager" .Data.Pager}}
+<h2 id="public-sources">Public sources</h2>
+{{if .Admin}}
+<form method="post" action="/ui/security/refresh" hx-post="/ui/security/refresh" hx-target="#modal" hx-swap="innerHTML" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="filter" value="{{.Data.Filter}}">
+<button class="btn" type="submit">Refresh sources now</button>
+</form>
+{{if .Data.Refresh}}<p>Latest manual source refresh: <a href="/ui/jobs/runs/{{.Data.Refresh.ID}}">Run #{{.Data.Refresh.ID}} — {{.Data.Refresh.State}} · Details</a>. <a href="/ui/security?filter={{.Data.Filter}}#public-sources">Refresh status</a></p>{{end}}
+{{end}}
+<p class="muted">Refresh attempts are shared across routers and normally limited to once every six hours. Failed refreshes preserve previously downloaded evidence.</p>
+<p class="muted">A parser upgrade allows one earlier attempt on the next Security check. Manual refresh has a one-minute retry limit per source and does not update saved fleet counts; run a Security check afterwards.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Security source status"><table class="grid"><thead><tr><th>Source</th><th>Last successful refresh (UTC)</th><th>Last attempt (UTC)</th><th>Next routine / manual attempt (UTC)</th><th>Result</th></tr></thead><tbody>
+{{range .Data.Sources}}<tr><td>{{.Source}}</td><td>{{if .FetchedAt}}{{.FetchedAt}}{{else}}Never{{end}}</td><td>{{.AttemptedAt}}</td><td>{{.NextRoutine}}<br>{{.NextManual}}</td><td>{{if .LastError}}{{.LastError}}{{else}}Last refresh succeeded{{end}}</td></tr>
+{{else}}<tr><td colspan="5">Sources have not been refreshed. No security conclusion is available.</td></tr>{{end}}
+</tbody></table></div>
+{{end}}

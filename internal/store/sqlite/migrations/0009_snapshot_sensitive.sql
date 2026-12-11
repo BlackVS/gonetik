@@ -1,0 +1,11 @@
+-- Mark snapshots taken with `/export show-sensitive`: their bodies carry
+-- cleartext secrets (passwords, private keys, PSKs, SNMP communities), and
+-- snapshots are compressed but not encrypted. Surfaces that hand config text
+-- to a non-human consumer (the MCP server) refuse to serve these bodies.
+--
+-- Existing rows default to 0. That is the honest value for the common case
+-- (plain /export) and the safe direction for the rare one: an operator who
+-- took sensitive backups before this column existed can re-run the backup to
+-- get the row marked, whereas defaulting to 1 would hide every historical
+-- snapshot from the tools that legitimately read them.
+ALTER TABLE config_snapshots ADD COLUMN sensitive INTEGER NOT NULL DEFAULT 0;

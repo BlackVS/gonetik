@@ -1,0 +1,46 @@
+{{define "content"}}
+<div class="page-head">
+	<h1>Update campaigns</h1>
+	{{if .Admin}}<button class="btn btn-primary" data-open-dialog="new-campaign">New campaign</button>{{end}}
+</div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Update campaigns">
+<table class="grid">
+	<thead><tr><th>ID</th><th>Name</th><th>Target</th><th>State</th><th>Created</th></tr></thead>
+	<tbody>
+	{{range .Data.Campaigns}}
+		<tr data-href="/ui/campaigns/{{.ID}}" class="clickable">
+			<td>{{.ID}}</td><td><a href="/ui/campaigns/{{.ID}}">{{.Name}}</a></td>
+			<td>{{.TargetVersion}}</td>
+			<td><span class="{{pill (printf "%s" .State)}}">{{.State}}</span></td>
+			<td class="muted">{{fmtTime .CreatedAt}}</td>
+		</tr>
+	{{else}}<tr><td colspan="5" class="muted">No campaigns.</td></tr>{{end}}
+	</tbody>
+</table>
+</div>
+{{template "pager" .Data.Pager}}
+{{if .Admin}}
+<dialog class="modal" id="new-campaign">
+	<form method="post" action="/ui/campaigns" class="stack target-form">
+		<h3>New campaign</h3>
+		<input type="hidden" name="csrf" value="{{.CSRF}}">
+		<label>Name <input name="name" required></label>
+		<label>Target version <input name="target_version" required placeholder="7.23.1"></label>
+		<label>Channel <select name="channel"><option value="">(leave each device on its own chain)</option>{{range $.Data.Channels}}<option>{{.}}</option>{{end}}</select></label>
+		<label>Canary group <select name="canary_group"><option value="">— none (first device) —</option>{{range .Data.Groups}}<option{{if .IsCanary}} {{end}}>{{.Name}}</option>{{end}}</select></label>
+		<label>Soak minutes <input name="soak_minutes" type="number" value="30"></label>
+		<label>Batch size <input name="batch_size" type="number" value="5"></label>
+		<label>Target devices <input name="devices" placeholder="device names, comma-separated"></label>
+		<label>Target tags <input name="tags"></label>
+        {{template "target-group-picker" .Data.TargetGroups}}
+        <p class="muted small">Targets are combined: devices matching any selected device, tag or group are included. Leave all targets empty to select every device.</p>
+		<label class="check"><input type="checkbox" name="upgrade_firmware" value="1"> also upgrade RouterBOARD firmware</label>
+ <label class="check"><input type="checkbox" name="check_config_after_update" value="1"> Collect plain config and run Config checks afterward</label>
+		<div class="modal-actions">
+			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			<button type="submit" class="btn btn-primary">Create</button>
+		</div>
+	</form>
+</dialog>
+{{end}}
+{{end}}

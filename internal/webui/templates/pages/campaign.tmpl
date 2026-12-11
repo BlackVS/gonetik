@@ -1,0 +1,42 @@
+{{define "content"}}
+{{template "campaign-devices" .}}
+{{end}}
+
+{{define "campaign-devices"}}
+<div id="campaign-devices" hx-get="/ui/campaigns/{{.Data.Campaign.ID}}/devices-fragment{{with .Data.Pager.Query}}?{{.}}{{end}}" hx-trigger="sse:campaign.device, sse:campaign.state, sse:lagged{{if .Data.CanAbort}}, every 5s{{end}}" hx-swap="outerHTML">
+{{$c := .Data.Campaign}}{{$csrf := .CSRF}}
+<div class="page-head">
+<h1>{{if $c.TransitionFromChannel}}Channel transition{{else if eq .Data.Total 1}}Device update{{else}}Update campaign{{end}} <span class="{{pill (printf "%s" $c.State)}}">{{if eq $c.State "awaiting_reboot"}}Awaiting manual reboot{{else}}{{$c.State}}{{end}}</span></h1>
+{{if eq .Data.Total 1}}{{range .Data.Devices}}<a href="/ui/devices/{{.ID}}?tab=update" class="btn">Back to device</a>{{end}}{{else}}<a href="/ui/campaigns" class="btn">Back to campaigns</a>{{end}}
+</div>
+<p>{{.Data.Summary}}</p>
+<table class="kv">
+{{if $c.TransitionFromChannel}}<tr><td>Confirmed source</td><td>{{$c.TransitionFromVersion}} ({{$c.TransitionFromChannel}})</td></tr>{{end}}
+<tr><td>RouterOS target</td><td>{{$c.TargetVersion}}{{if $c.Channel}} ({{$c.Channel}}){{end}}</td></tr>
+<tr><td>RouterBOARD firmware</td><td>{{if $c.FirmwareTarget}}Update to {{$c.FirmwareTarget}}{{else if $c.UpgradeFirmware}}Upgrade after RouterOS{{else}}Not selected{{end}}</td></tr>
+<tr><td>Post-update Config checks</td><td>{{if $c.CheckConfigAfterUpdate}}Collect plain configuration and check it{{else}}Not selected{{end}}</td></tr>
+{{if gt .Data.Total 1}}<tr><td>First-wave observation</td><td>{{$c.SoakMinutes}} minutes</td></tr>{{end}}
+</table>
+{{if $c.TransitionFromChannel}}<p class="muted">A failed transition may have changed the configured channel. Retry checks the original source again and will not install from a different state. If the channel changed, inspect the router and restore the original channel manually before creating a new transition. Gonetik does not automatically roll back RouterOS or allow same-channel downgrade.</p>{{end}}
+{{if .Admin}}<div class="btn-row">
+{{if .Data.CanRun}}<form method="post" action="/ui/campaigns/{{$c.ID}}/run" hx-post="/ui/campaigns/{{$c.ID}}/run" hx-target="#modal" hx-swap="innerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-warn">Start update</button></form>{{end}}
+{{if .Data.CanResume}}<form method="post" action="/ui/campaigns/{{$c.ID}}/resume" hx-post="/ui/campaigns/{{$c.ID}}/resume" hx-target="#modal" hx-swap="innerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-warn">{{if eq $c.State "awaiting_reboot"}}Verify reboot and continue{{else}}Retry and resume{{end}}</button></form>{{end}}
+{{if .Data.CanAbort}}<form method="post" action="/ui/campaigns/{{$c.ID}}/abort" hx-post="/ui/campaigns/{{$c.ID}}/abort" hx-target="#modal" hx-swap="innerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-danger">Stop update</button></form>{{end}}
+</div>{{end}}
+{{if gt .Data.Total 1}}<p class="muted">The canary is the first wave. Gonetik verifies it before updating the remaining devices.</p>{{end}}
+{{range .Data.Devices}}
+<section class="panel campaign-progress">
+<h2><a href="/ui/devices/{{.ID}}?tab=update">{{.Name}}</a> <span class="{{pill .State}}">{{if eq .State "ok"}}Completed{{else if eq .State "awaiting_reboot"}}Awaiting manual reboot{{else}}{{.State}}{{end}}</span></h2>
+{{if gt $.Data.Total 1}}<p class="muted">{{if eq .Wave 0}}First wave (canary){{else}}Wave {{.Wave}}{{end}}</p>{{end}}
+{{if .Version}}<p>Recorded RouterOS version {{.Version}}.</p>{{end}}
+{{if .FirmwareVersion}}<p>Verified RouterBOARD firmware {{.FirmwareVersion}}.</p>{{end}}
+{{if eq .State "awaiting_reboot"}}<p class="banner">{{if .FirmwareStaged}}RouterBOARD firmware {{.FirmwareTarget}} was staged. Reboot this router manually, then select Verify reboot and continue.{{else}}A firmware write to {{.FirmwareTarget}} was prepared but its completion was not recorded. Inspect the router before rebooting; Gonetik will only verify the versions on resume and will not repeat the write.{{end}}</p>{{end}}
+{{if .Error}}<p class="banner banner-error">{{.Error}}</p>{{end}}
+{{if .ConfigRefreshError}}<p class="banner">{{.ConfigRefreshError}}</p>{{end}}
+{{if $c.CheckConfigAfterUpdate}}<p><a href="/ui/security/config-checks/{{.ID}}">Config checks and last assessment</a></p>{{end}}
+<ol class="update-steps">{{range .Steps}}<li><span>{{.Name}}</span> <strong class="step-{{.Tone}}">{{.Status}}</strong></li>{{end}}</ol>
+</section>
+{{else}}<p class="muted">No devices.</p>{{end}}
+{{template "pager" .Data.Pager}}
+</div>
+{{end}}

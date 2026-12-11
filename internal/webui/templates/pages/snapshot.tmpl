@@ -1,0 +1,41 @@
+{{define "content"}}
+{{$s := .Data.Snap}}{{$d := .Data.Device}}
+<div class="page-head">
+	<h1>Snapshot #{{$s.ID}} <span class="muted">· {{$d.Name}}</span>{{if $s.Changed}} <span class="pill pill-busy">changed</span>{{end}}</h1>
+	<a href="/ui/devices/{{$d.ID}}" class="btn">← {{$d.Name}}</a>
+</div>
+
+{{if $s.Sensitive}}
+<p class="warn">⚠ Captured with <code>show-sensitive</code>: this config contains cleartext passwords and private keys.</p>
+{{end}}
+
+<section class="facts">
+	<table class="kv">
+		<tr><td>Taken</td><td>{{fmtTime $s.TakenAt}} <span class="muted">({{since $s.TakenAt}})</span></td></tr>
+		<tr><td>Last checked</td><td>{{fmtTime $s.CheckedAt}} <span class="muted">({{since $s.CheckedAt}})</span></td></tr>
+		<tr><td>Version</td><td>{{$s.OSVersion}}</td></tr>
+		<tr><td>Reason</td><td>{{$s.Reason}}</td></tr>
+		<tr><td>Hash</td><td class="mono muted">{{$s.SHA256}}</td></tr>
+	</table>
+	<div class="btn-row">
+		{{if .Data.PrevID}}<a class="btn" href="/ui/diff?old={{.Data.PrevID}}&new={{$s.ID}}">Diff vs previous</a>{{end}}
+		{{if .Data.Canonical}}
+			<a class="btn" href="/ui/snapshots/{{$s.ID}}">View raw export</a>
+		{{else}}
+			<a class="btn" href="/ui/snapshots/{{$s.ID}}?form=canonical">View canonical form</a>
+		{{end}}
+	</div>
+</section>
+
+<section class="device-data">
+	<h2>{{if .Data.Canonical}}Canonical form{{else}}Raw <code>/export</code>{{end}}</h2>
+	<p class="muted small">
+		{{if .Data.Canonical}}
+			The order-normalized form gonetik compares to detect change — not what the device printed.
+		{{else}}
+			Exactly what the device printed, as stored.
+		{{end}}
+	</p>
+	<pre class="conf snapshot-config" tabindex="0" role="region" aria-label="Configuration text">{{range hl .Data.Text}}<span class="s-{{.Class}}">{{.Text}}</span>{{end}}</pre>
+</section>
+{{end}}

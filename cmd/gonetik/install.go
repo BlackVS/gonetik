@@ -1,0 +1,369 @@
+package main
+
+import (
+	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/netip"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+)
+
+type installOptions struct {
+	URL, Listen, Admin, TLS, Cert, Key, CA   string
+	Headless, Confirm, PasswordStdin, DryRun bool
+}
+
+type installPlan struct {
+	installOptions
+	host        string
+	cert, key   []byte
+	roots       *x509.CertPool
+	fingerprint string
+}
+
+func installCmd() *cobra.Command {
+	o := installOptions{}
+	c := &cobra.Command{
+		Use: "install", Short: "Install a fresh Linux systemd service (wizard or headless)",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := installPlatform(); err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("config") {
+				return errors.New("install creates its own configuration; do not pass --config")
+			}
+			if !o.Headless {
+				if !term.IsTerminal(os.Stdin.Fd()) {
+					return errors.New("wizard needs a terminal; use --headless with explicit options")
+				}
+				if o.PasswordStdin {
+					return errors.New("--password-stdin requires --headless")
+				}
+				if err := installWizard(cmd.OutOrStdout(), &o); err != nil {
+					return err
+				}
+			}
+			p, err := prepareInstall(o, time.Now())
+			if err != nil {
+				return err
+			}
+			defer clear(p.key)
+			if err := installPreflight(p); err != nil {
+				return err
+			}
+			printInstallPlan(cmd.OutOrStdout(), p)
+			if o.DryRun {
+				fmt.Fprintln(cmd.OutOrStdout(), "Dry run: no host changes made.")
+				return nil
+			}
+			if o.Headless && (!o.Confirm || !o.PasswordStdin) {
+				return errors.New("headless installation requires --confirm and --password-stdin")
+			}
+			if !o.Confirm {
+				answer, err := installPrompt(cmd.OutOrStdout(), "Create the account and files above, enable and start Gonetik? Type install to continue", "")
+				if err != nil {
+					return err
+				}
+				if answer != "install" {
+					return errors.New("installation cancelled; no host changes made")
+				}
+			}
+			password, err := installPassword(cmd.InOrStdin(), cmd.OutOrStdout(), o.Headless)
+			if err != nil {
+				return err
+			}
+			defer clear(password)
+			return applyInstall(cmd.Context(), p, password, cmd.OutOrStdout())
+		},
+	}
+	f := c.Flags()
+	f.BoolVar(&o.Headless, "headless", false, "do not prompt; require explicit options")
+	f.BoolVar(&o.Confirm, "confirm", false, "approve the displayed host changes and service startup")
+	f.BoolVar(&o.PasswordStdin, "password-stdin", false, "read the first administrator password from stdin (headless only)")
+	f.BoolVar(&o.DryRun, "dry-run", false, "validate and show the plan without changing the host or reading a password")
+	f.StringVar(&o.URL, "url", "", "public HTTPS origin, for example https://gonetik.example.com")
+	f.StringVar(&o.Listen, "listen", "", "local IP:port to bind, for example 192.0.2.10:443")
+	f.StringVar(&o.Admin, "admin", "", "first administrator username")
+	f.StringVar(&o.TLS, "tls", "", "self-signed or provided")
+	f.StringVar(&o.Cert, "tls-cert", "", "PEM certificate chain, leaf first (provided TLS)")
+	f.StringVar(&o.Key, "tls-key", "", "matching unencrypted PEM private key (provided TLS)")
+	f.StringVar(&o.CA, "tls-ca", "", "optional private CA PEM file for supplied-chain validation; clients need this CA too")
+	return c
+}
+
+// Read just one line without buffering ahead into a later hidden password read.
+func installPrompt(out io.Writer, label, fallback string) (string, error) {
+	fmt.Fprintf(out, "%s", label)
+	if fallback != "" {
+		fmt.Fprintf(out, " [%s]", fallback)
+	}
+	fmt.Fprint(out, ": ")
+	var b []byte
+	for len(b) <= 4096 {
+		var one [1]byte
+		n, err := os.Stdin.Read(one[:])
+		if n == 1 {
+			if one[0] == '\n' {
+				s := strings.TrimSpace(string(b))
+				if s == "" {
+					s = fallback
+				}
+				return s, nil
+			}
+			b = append(b, one[0])
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", errors.New("answer is too long")
+}
+
+func installWizard(out io.Writer, o *installOptions) error {
+	fmt.Fprintln(out, "Gonetik installation — fresh Linux systemd host. No downloads or router connections.")
+	for _, field := range []struct {
+		label    string
+		value    *string
+		fallback string
+	}{
+		{"Public HTTPS URL", &o.URL, ""}, {"Listen IP:port", &o.Listen, "0.0.0.0:443"},
+		{"First administrator username", &o.Admin, "admin"}, {"TLS mode: self-signed or provided", &o.TLS, "self-signed"},
+	} {
+		if *field.value != "" {
+			continue
+		}
+		v, err := installPrompt(out, field.label, field.fallback)
+		if err != nil {
+			return err
+		}
+		*field.value = v
+	}
+	if o.TLS == "provided" {
+		for _, field := range []struct {
+			label string
+			value *string
+		}{{"Certificate chain PEM path", &o.Cert}, {"Unencrypted private key PEM path", &o.Key}, {"Private CA PEM path (empty for system trust)", &o.CA}} {
+			if *field.value != "" {
+				continue
+			}
+			v, err := installPrompt(out, field.label, "")
+			if err != nil {
+				return err
+			}
+			*field.value = v
+		}
+	}
+	return nil
+}
+
+func installPassword(in io.Reader, out io.Writer, headless bool) ([]byte, error) {
+	var password []byte
+	if headless {
+		r := bufio.NewReader(io.LimitReader(in, 1026))
+		line, err := r.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return nil, errors.New("cannot read administrator password")
+		}
+		password = []byte(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
+	} else {
+		fmt.Fprint(out, "Administrator password (hidden, at least 8 characters): ")
+		var err error
+		password, err = term.ReadPassword(os.Stdin.Fd())
+		fmt.Fprintln(out)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprint(out, "Repeat password (hidden): ")
+		again, err := term.ReadPassword(os.Stdin.Fd())
+		fmt.Fprintln(out)
+		defer clear(again)
+		if err != nil {
+			clear(password)
+			return nil, err
+		}
+		if string(password) != string(again) {
+			clear(password)
+			return nil, errors.New("passwords do not match; no host changes made")
+		}
+	}
+	if len(password) < minPasswordLen || len(password) > 1024 || strings.ContainsAny(string(password), "\r\n\x00") {
+		clear(password)
+		return nil, errors.New("password must be 8–1024 bytes without newline or NUL; no host changes made")
+	}
+	return password, nil
+}
+
+var installAdminName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,63}$`)
+var installDNSName = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
+
+func prepareInstall(o installOptions, now time.Time) (*installPlan, error) {
+	u, err := url.Parse(o.URL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return nil, errors.New("--url must be an HTTPS origin with no credentials, query, fragment or path")
+	}
+	host := u.Hostname()
+	if net.ParseIP(host) == nil && (!installDNSName.MatchString(host) || len(host) > 253 || strings.Contains(host, "..")) {
+		return nil, errors.New("invalid public hostname")
+	}
+	listenHost, port, err := net.SplitHostPort(o.Listen)
+	if err != nil {
+		return nil, errors.New("--listen must be an explicit local IP:port")
+	}
+	if _, err := netip.ParseAddr(listenHost); err != nil {
+		return nil, errors.New("--listen requires a numeric IP address")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return nil, errors.New("listen port must be 1–65535")
+	}
+	urlPort := u.Port()
+	if urlPort == "" {
+		urlPort = "443"
+	}
+	if urlPort != port {
+		return nil, errors.New("URL and listen ports must match for this direct HTTPS installer")
+	}
+	if !installAdminName.MatchString(o.Admin) {
+		return nil, errors.New("--admin must be 1–64 letters, digits, dots, underscores, @ or hyphens, starting with a letter or digit")
+	}
+	p := &installPlan{installOptions: o, host: host}
+	p.URL = strings.TrimSuffix(o.URL, "/")
+	switch o.TLS {
+	case "self-signed":
+		if o.Cert != "" || o.Key != "" || o.CA != "" {
+			return nil, errors.New("self-signed TLS does not accept supplied certificate paths")
+		}
+		p.cert, p.key, err = installSelfSigned(host, now)
+		if err != nil {
+			return nil, err
+		}
+		p.roots = x509.NewCertPool()
+		p.roots.AppendCertsFromPEM(p.cert)
+	case "provided":
+		if o.Cert == "" || o.Key == "" {
+			return nil, errors.New("provided TLS requires --tls-cert and --tls-key")
+		}
+		p.cert, err = readInstallPEM(o.Cert)
+		if err != nil {
+			return nil, fmt.Errorf("certificate: %w", err)
+		}
+		p.key, err = readInstallPEM(o.Key)
+		if err != nil {
+			return nil, fmt.Errorf("private key: %w", err)
+		}
+		p.roots, err = x509.SystemCertPool()
+		if err != nil {
+			return nil, err
+		}
+		if o.CA != "" {
+			ca, e := readInstallPEM(o.CA)
+			if e != nil {
+				return nil, e
+			}
+			if !p.roots.AppendCertsFromPEM(ca) {
+				return nil, errors.New("CA file contains no certificates")
+			}
+		}
+	default:
+		return nil, errors.New("--tls must be self-signed or provided")
+	}
+	pair, err := tls.X509KeyPair(p.cert, p.key)
+	if err != nil {
+		clear(p.key)
+		return nil, errors.New("certificate/key pair is invalid or encrypted; provide a matching unencrypted PEM key")
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	intermediates := x509.NewCertPool()
+	for _, der := range pair.Certificate[1:] {
+		c, e := x509.ParseCertificate(der)
+		if e != nil {
+			return nil, e
+		}
+		intermediates.AddCert(c)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: p.roots, Intermediates: intermediates, CurrentTime: now}); err != nil {
+		clear(p.key)
+		return nil, fmt.Errorf("TLS hostname, validity or chain check failed: %w", err)
+	}
+	p.fingerprint = fmt.Sprintf("%x", sha256.Sum256(leaf.Raw))
+	return p, nil
+}
+
+func readInstallPEM(path string) ([]byte, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return nil, errors.New("expected a regular PEM file of at most 1 MiB")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err = f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return nil, errors.New("expected a regular PEM file of at most 1 MiB")
+	}
+	return io.ReadAll(io.LimitReader(f, (1<<20)+1))
+}
+
+func installSelfSigned(host string, now time.Time) ([]byte, []byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, nil, err
+	}
+	c := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: host}, NotBefore: now.Add(-5 * time.Minute), NotAfter: now.AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	if ip := net.ParseIP(host); ip != nil {
+		c.IPAddresses = []net.IP{ip}
+	} else {
+		c.DNSNames = []string{host}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	k, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k}), nil
+}
+
+func printInstallPlan(out io.Writer, p *installPlan) {
+	fmt.Fprintf(out, "Install this executable as /usr/local/bin/gonetik\nService: gonetik.service, account: gonetik (no interactive login)\nConfiguration: /etc/gonetik/config.yaml\nTLS files: /etc/gonetik/tls/\nPrivate state: /var/lib/gonetik and /var/lib/gonetik-external-copies\nHTTPS: %s (listen %s)\nAdministrator: %s; second-factor enrollment required\nTLS: %s; certificate SHA-256: %s\nMemory limit: 768 MiB; swap limit: 128 MiB\n", p.URL, p.Listen, p.Admin, p.TLS, p.fingerprint)
+	if p.TLS == "self-signed" {
+		fmt.Fprintln(out, "Self-signed TLS: explicitly trust the certificate on operator devices; browsers will warn until then.")
+	}
+}
