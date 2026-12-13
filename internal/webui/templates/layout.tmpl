@@ -50,6 +50,7 @@
 			<div class="nav-group" role="group" aria-labelledby="nav-settings">
 				<h2 id="nav-settings" class="nav-heading">Settings</h2>
                 <a href="/ui/admin?tab=instance" class="{{if eq .AdminSection "instance"}}active{{end}}"{{if eq .AdminSection "instance"}} aria-current="page"{{end}}>Instance</a>
+                <a href="/ui/admin?tab=certificates" class="{{if eq .AdminSection "certificates"}}active{{end}}"{{if eq .AdminSection "certificates"}} aria-current="page"{{end}}>Certificates</a>
                 <a href="/ui/admin?tab=access" class="{{if eq .AdminSection "access"}}active{{end}}"{{if eq .AdminSection "access"}} aria-current="page"{{end}}>Access &amp; security</a>
                 <a href="/ui/admin?tab=backups" class="{{if eq .AdminSection "backups"}}active{{end}}"{{if eq .AdminSection "backups"}} aria-current="page"{{end}}>Backup storage &amp; retention</a>
                 <a href="/ui/admin?tab=notifications" class="{{if eq .AdminSection "notifications"}}active{{end}}"{{if eq .AdminSection "notifications"}} aria-current="page"{{end}}>Notifications</a>

@@ -2,10 +2,88 @@
 {{$csrf := .CSRF}}
 <h1>{{.Title}}</h1>
 {{if eq .Data.Tab "notifications"}}{{template "notification-settings" .}}
+{{else if eq .Data.Tab "certificates"}}
+<div class="instance-sections">
+{{with .Data.Instance}}
+{{if .CurrentTLS.SHA256}}
+<section id="instance-tls" class="instance-settings instance-backup" aria-labelledby="tls-title">
+<h2 id="tls-title">HTTPS certificate</h2>
+<div class="stack">
+<div><span class="pill pill-ok">In use now</span> <strong>{{.CurrentTLS.Mode}}</strong></div>
+{{$instance := .}}
+{{$methods := .TLSMethods}}
+<fieldset class="tls-methods">
+{{if gt (len $methods) 1}}
+<legend>Certificate type</legend>
+<div class="btn-row">
+{{range $methods}}
+<label class="check"><input type="radio" name="tls-method" value="{{.ID}}" {{if .Selected}}checked{{end}}> {{.Label}}{{if .Prepared}} · Ready to apply{{end}}</label>
+{{end}}
+</div>
+{{end}}
+{{range $methods}}
+<div class="tls-guide tls-{{.ID}}">
+{{if or (eq .ID "http-01") (eq .ID "dns-01")}}<p>Automatic renewal runs twice daily when due. Enable <a href="/ui/admin?tab=notifications">email delivery</a> for failure alerts.</p>{{end}}
+{{if .Prepared}}
+{{with $instance.NextTLS}}
+<p><span class="pill pill-busy">Not active</span> Replacement for {{.URL}}. Check its fingerprint in the host terminal before applying.</p>
+{{template "tls-identity" .Info}}
+<p>Confirm before {{fmtTime .Until}}. Gonetik will restart and verify HTTPS. Keep the terminal open for the result and rollback command.</p>
+<div class="btn-row">
+<a class="btn" href="/ui/admin/tls/download?preview={{.ID}}" download>Download replacement</a>
+<form method="post" action="/ui/admin/tls/confirm" hx-post="/ui/admin/tls/confirm" hx-target="#modal">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="preview" value="{{.ID}}">
+<button class="btn btn-warn">{{if .Renew}}Renew now{{else}}Apply{{end}}</button>
+</form></div>
+{{end}}
+{{if .Active}}<details><summary>View active certificate</summary>{{template "tls-identity" $instance.CurrentTLS}}<a href="/ui/admin/tls/download" download>Download active certificate</a></details>{{end}}
+{{else}}
+{{if .Active}}
+{{template "tls-identity" $instance.CurrentTLS}}
+<a class="btn" href="/ui/admin/tls/download" download>Download active certificate</a>
+{{end}}
+{{if .ReadOnly}}
+<p>The existing certificate remains active. Community supports self-signed replacements.</p>
+{{else if $instance.NextTLS.ID}}
+<p>Another certificate is ready to apply. To prepare a different one, cancel the pending request on the host, then refresh.</p>
+{{else}}
+{{if .Active}}<details><summary>{{if $instance.ManagedTLS}}Renew certificate{{else}}Replace certificate{{end}}</summary>{{end}}
+{{if and .Active $instance.ManagedTLS}}
+<p>Gonetik checks twice daily and renews in the last third of the certificate lifetime. To renew early, prepare a new certificate on the host.</p>
+<code>gonetik tls renew --web</code>
+{{else if eq .ID "self"}}
+<p>Generate a new self-signed certificate. Trust it on each client.{{if $instance.ManagedTLS}} This stops automatic renewal.{{end}}</p>
+<code>gonetik tls change --mode self-signed --web</code>
+{{else if eq .ID "provided"}}
+<p>Replace the example paths with the chain and private key on the host.{{if $instance.ManagedTLS}} This stops automatic renewal.{{end}}</p>
+<code>gonetik tls change --mode provided --cert /secure/fullchain.pem --key /secure/privkey.pem --web</code>
+{{else}}
+{{if eq .ID "http-01"}}<p>Requires public DNS and inbound TCP port 80 for every validation.</p>
+{{else}}<p>Cloudflare validates DNS without inbound access. Replace ZONE_ID and the path to the root-only DNS token file.</p>{{end}}
+<p>Review the <a href="https://letsencrypt.org/repository/" rel="noreferrer">subscriber terms</a> before accepting. Issuance publishes the hostname. Renewal is automatic after activation.</p>
+<code>gonetik tls change --mode letsencrypt --challenge {{.ID}}{{if eq .ID "dns-01"}} --zone-id ZONE_ID --dns-token-file /secure/cloudflare-token{{end}} --accept-terms --web</code>
+{{end}}
+<p>Run this as root on the host. Keep the terminal open and refresh the preview here to enable confirmation.</p>
+{{if .Active}}</details>{{end}}
+<div class="btn-row"><a class="btn" href="/ui/admin?tab=certificates">Refresh preview</a>
+<button class="btn" type="button" disabled>{{if and .Active $instance.ManagedTLS}}Renew now{{else}}Apply{{end}}</button></div>
+{{end}}
+{{end}}
+</div>
+{{end}}
+</fieldset>
+</div></section>
+{{else}}<p>Gonetik has no local HTTPS certificate information. Check the TLS configuration on the host.</p>
+{{end}}
+{{end}}
+
+</div>
 {{else if eq .Data.Tab "instance"}}
+{{/* Old #instance-tls bookmarks redirect via app.js. */}}
 {{$u := .Data.Instance.Upgrade}}
 
 {{$b := .Data.Instance.Backup}}
+<div class="instance-sections">
 <section id="instance-backup" aria-labelledby="instance-backup-heading" data-backup-state="{{$b.Kind}}">
 <h2 id="instance-backup-heading">Whole-service backup</h2>
 <p>The scheduled backup of this whole installation is taken on the host by the backup coordinator. This card reads the state the coordinator records; it starts, retries and cancels nothing.</p>
@@ -106,6 +184,7 @@
 {{end}}
 <p class="muted">This setting does not change DNS records, certificates or the listening interface/port. Router provisioning still uses an editable source IP/CIDR.</p>
 </section>
+</div>
 {{else if eq .Data.Tab "groups"}}
 <div class="admin-group-content">
 	<section class="admin-groups" aria-labelledby="groups-heading">
@@ -343,3 +422,13 @@
 <div class="btn-row"><a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a></div>
 </div>
 {{end}}
+
+{{define "tls-identity"}}
+<table class="kv"><tbody>
+<tr><td>Names</td><td>{{.Names}}</td></tr>
+<tr><td>Expires</td><td>{{.Expiry}}</td></tr>
+<tr><td>SHA-256</td><td class="mono">{{.SHA256}}</td></tr>
+</tbody></table>
+{{if eq .Mode "Self-signed"}}<p class="muted">Browsers may warn until you trust the verified certificate. HSTS can block access by DNS name until then.</p>{{end}}
+{{end}}
+{{define "tls-requested"}}<section id="instance-tls"><h2 id="tls-requested">HTTPS replacement requested</h2><p>Check the host terminal for the result before reconnecting. The service may restart.</p><a class="btn" href="/ui/admin?tab=certificates">Reconnect</a></section>{{end}}

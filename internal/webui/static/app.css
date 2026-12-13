@@ -571,6 +571,42 @@ pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none
 .recovery-evidence .check { display: flex; align-items: center; gap: 8px; white-space: normal; }
 .recovery-evidence table.grid { min-width: 640px; }
 #recovery-targets table { min-width: 800px; }
+/* Keep the four instance controls distinct even without a backup status table. */
+.instance-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 800px; }
+.instance-sections > section {
+  --inset: clamp(12px, 2vw, 18px);
+  padding: 0 var(--inset) var(--inset);
+  max-width: none;
+  min-width: 0;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  scroll-margin-top: 16px;
+}
+@media (max-width: 900px) { .instance-sections > section { scroll-margin-top: 64px; } }
+.instance-sections > section > h2 {
+  margin: 0 calc(-1 * var(--inset)) 14px;
+  padding: 12px var(--inset);
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+}
+.instance-sections > section > :last-child { margin-bottom: 0; }
+.instance-sections details { margin-top: 10px; }
+.instance-sections summary { cursor: pointer; }
+.tls-methods { min-width: 0; border: 0; margin: 0; padding: 0; }
+.tls-methods legend { padding: 0; color: var(--fg); font-size: 14px; font-weight: 600; }
+.tls-methods label.check { padding: 6px 8px; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.tls-methods label:has(:checked) { border-color: var(--accent); color: var(--accent); }
+.tls-methods .btn-row { margin-top: 10px; }
+.tls-guide > code, .tls-guide details > code { display: block; padding: 10px; background: var(--bg); border-radius: var(--radius); overflow-wrap: anywhere; }
+.tls-methods .tls-guide { margin-top: 12px; }
+.tls-methods:has(:checked) .tls-guide { display: none; }
+.tls-methods:has([value="self"]:checked) .tls-self,
+.tls-methods:has([value="provided"]:checked) .tls-provided,
+.tls-methods:has([value="http-01"]:checked) .tls-http-01,
+.tls-methods:has([value="dns-01"]:checked) .tls-dns-01 { display: block; }
+.tls-guide summary { color: var(--accent); }
 .instance-settings .stack { min-width: 0; }
 .instance-settings dd { overflow-wrap: anywhere; }
 /* Whole-service backup card: failure text, object keys and operation IDs wrap inside it. */

@@ -248,6 +248,13 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("installation cancelled before host changes: %w", err)
 	}
+	if p.TLS == "letsencrypt" {
+		fmt.Fprintln(out, "Requesting a public certificate...")
+		if err := issueACME(ctx, p); err != nil {
+			return err
+		}
+		defer clear(p.key)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	unitCreated := false
@@ -264,7 +271,7 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 		}
 		result = fmt.Errorf("%w; installation is incomplete. Created files and the account are retained for inspection; see docs/install.md. No existing installation was overwritten", result)
 	}()
-	fmt.Fprintln(out, "Creating service account and private directories...")
+	installHeading(out, "[1/4] Creating service account and private directories...")
 	if _, err := installRun(ctx, nil, "/usr/sbin/useradd", "--system", "--user-group", "--home-dir", "/var/lib/gonetik", "--shell", "/usr/sbin/nologin", "gonetik"); err != nil {
 		return err
 	}
@@ -294,7 +301,7 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 			return err
 		}
 	}
-	fmt.Fprintln(out, "Installing the executable, TLS files and configuration...")
+	installHeading(out, "[2/4] Installing the executable, TLS files and configuration...")
 	if err := installCopyExecutable(installBinary); err != nil {
 		return err
 	}
@@ -311,7 +318,10 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 			return err
 		}
 	}
-	fmt.Fprintln(out, "Creating the first administrator as the service account...")
+	if err := saveRenewal(ctx, p, liveTLS, gid); err != nil {
+		return err
+	}
+	installHeading(out, "[3/4] Creating the first administrator as the service account...")
 	pwLine := append(append([]byte{}, password...), '\n')
 	defer clear(pwLine)
 	if _, err := installRun(ctx, pwLine, "/usr/sbin/runuser", "--user", "gonetik", "--", installBinary, "--config", installConfig, "user", "add", p.Admin, "--role", "admin", "--password-stdin"); err != nil {
@@ -327,7 +337,7 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 	if _, err := installRun(ctx, nil, "/usr/bin/systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Starting Gonetik and checking HTTPS...")
+	installHeading(out, "[4/4] Starting Gonetik and checking HTTPS...")
 	if _, err := installRun(ctx, nil, "/usr/bin/systemctl", "start", "gonetik.service"); err != nil {
 		return err
 	}
@@ -345,9 +355,13 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 	}
 	fmt.Fprintf(out, "Installation verified. Open %s/ui/ and sign in as %s to enroll a second factor.\n", p.URL, p.Admin)
 	if p.TLS == "self-signed" {
-		fmt.Fprintf(out, "Trust /etc/gonetik/tls/fullchain.pem on your operator device after checking SHA-256 %s. Never copy the private key.\n", p.fingerprint)
+		fmt.Fprintf(out, "Certificate SHA-256 (DER): %s\n", p.fingerprint)
+		fmt.Fprintln(out, "To save the public certificate on your computer, verify the SSH host first.")
+		fmt.Fprintln(out, "If SSH root access is already available, run on your computer:")
+		fmt.Fprintf(out, "  ssh root@%s /usr/local/bin/gonetik tls export --sha256 %s > gonetik.crt\n", p.host, p.fingerprint)
+		fmt.Fprintln(out, "Or run gonetik tls export on the host. Check the fingerprint before trusting it. Never copy the private key.")
 	}
-	fmt.Fprintln(out, "Service: systemctl status gonetik | Logs: journalctl -u gonetik\nNext: configure notifications, retention and router provisioning in the web UI.")
+	fmt.Fprintln(out, "Service: systemctl status gonetik | Logs: journalctl -u gonetik\nNext: sign in, set up two-factor authentication and save your recovery codes.")
 	return nil
 }
 

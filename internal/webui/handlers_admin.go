@@ -54,6 +54,10 @@ func (u *ui) adminPage(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusForbidden, "admin scope required")
 		return
 	}
+	if r.URL.Query().Get("tab") == "certificates" {
+		u.certificatesPage(w, r)
+		return
+	}
 	if r.URL.Query().Get("tab") == "instance" {
 		u.instancePage(w, r)
 		return

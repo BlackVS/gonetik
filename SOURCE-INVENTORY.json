@@ -22,8 +22,14 @@
     },
     {
       "path": "README.md",
-      "sha256": "e2024a6ef954fd195f537b1a6181235fff42f4881e3a7ea3906f8337d3514cec",
-      "bytes": 7149,
+      "sha256": "c7e5c6ffe2084f5a601f29deb1cb7840a2eaf35f19aac68fcc469cd7020a7b27",
+      "bytes": 7187,
+      "first_party": true
+    },
+    {
+      "path": "cmd/gonetik/acme_disabled.go",
+      "sha256": "31a150e5110a7d9377e02bb1f3f01b13363030db5127f791565c78f672c2d047",
+      "bytes": 743,
       "first_party": true
     },
     {
@@ -190,14 +196,20 @@
     },
     {
       "path": "cmd/gonetik/install.go",
-      "sha256": "6b6482afe2da45a46c1ecdc5fd6437692bd7fe2062c02aa173f96b0a9fd421d7",
-      "bytes": 12981,
+      "sha256": "b920ddb259d6ce83010f366fcf8a9652f7fdc3f08b2db80eb7797e16c2dc44a4",
+      "bytes": 14878,
+      "first_party": true
+    },
+    {
+      "path": "cmd/gonetik/install_guide.go",
+      "sha256": "2ab2274ec2749f936d8272d85b04637fab94eb76c49cec7089d9ffe1dc84823a",
+      "bytes": 4823,
       "first_party": true
     },
     {
       "path": "cmd/gonetik/install_linux.go",
-      "sha256": "7266f28c2fa438036d7f53be6fb2688a15d8b48383072211d4f4717dc1b85472",
-      "bytes": 14468,
+      "sha256": "5bf4209c0a41346770f9d4647595edda31908178819f7e0232fcf1394759398f",
+      "bytes": 15098,
       "first_party": true
     },
     {
@@ -214,8 +226,8 @@
     },
     {
       "path": "cmd/gonetik/install_test.go",
-      "sha256": "93c1cacd6afac8fdea5989224a062e9b99de56c63d37fd32b92566c45137e052",
-      "bytes": 6988,
+      "sha256": "b470551f53768e2237b88899eefa4f34649677e8d00d04ac201e779a5cf2bd8b",
+      "bytes": 8941,
       "first_party": true
     },
     {
@@ -418,8 +430,8 @@
     },
     {
       "path": "cmd/gonetik/main.go",
-      "sha256": "563214cfea766f8aaf08378c2100635c28f4e15abcf360c4198484c9cfaf3ce9",
-      "bytes": 18305,
+      "sha256": "b13ccb5d66426bd64ae6efeb7f3c54ddb28058ec4f2e16ecd6fa702cf4d0fd97",
+      "bytes": 18332,
       "first_party": true
     },
     {
@@ -474,6 +486,12 @@
       "path": "cmd/gonetik/s3_unavailable.go",
       "sha256": "32cfa4f75097a144f5160c96f02de4f905a40f2517c71dfd6cb8f5b2d8ef10da",
       "bytes": 1007,
+      "first_party": true
+    },
+    {
+      "path": "cmd/gonetik/tls_linux.go",
+      "sha256": "6ca25017f1c7b0b1030333dcf6482b9ac6ef011c70a254d71a22bfea3f1f6616",
+      "bytes": 15633,
       "first_party": true
     },
     {
@@ -544,8 +562,8 @@
     },
     {
       "path": "cmd/gonetik/upgrade_unsupported.go",
-      "sha256": "a6ef45e86d19c0925b6083546ca869af36deeed945e779bbd4d36d6f447795dc",
-      "bytes": 290,
+      "sha256": "05ed617deba068086442d060e675b85d3ecd11cf1bf516adc995a17336688466",
+      "bytes": 330,
       "first_party": true
     },
     {
@@ -718,8 +736,8 @@
     },
     {
       "path": "docs/community-release-notes.md",
-      "sha256": "cf7684f6e247478aa35e9c92b2f32e6b17835b0d487fc2c48655fea70daba356",
-      "bytes": 1417,
+      "sha256": "9c4a5bbb453eb731772c0c072ca2e9901128410be1600299524bf69d1bf08ef0",
+      "bytes": 1754,
       "first_party": true
     },
     {
@@ -739,6 +757,12 @@
       "sha256": "fb4f8c39127048b12102e6729b407f1eb6c3ca3a0d19928b1efda0e36f7a39ed",
       "bytes": 20165,
       "first_party": false
+    },
+    {
+      "path": "install.py",
+      "sha256": "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140",
+      "bytes": 4051,
+      "first_party": true
     },
     {
       "path": "internal/advisory/advisory.go",
@@ -880,8 +904,8 @@
     },
     {
       "path": "internal/api/server.go",
-      "sha256": "1b28e253d2973239a4924235145e873f46774d5a127364fd58291207ba22cdfa",
-      "bytes": 25130,
+      "sha256": "8e509b5726d997cc1ce521b04875959c7b8e0d71257d4a53097e10d730b57637",
+      "bytes": 25397,
       "first_party": true
     },
     {
@@ -3279,6 +3303,12 @@
       "first_party": true
     },
     {
+      "path": "internal/selfupdate/tls.go",
+      "sha256": "5926931a84d96413180b237be6af0cd5f5fc5db3f3fce2ce919eb06acec89f2f",
+      "bytes": 2039,
+      "first_party": true
+    },
+    {
       "path": "internal/selfupdate/transaction.go",
       "sha256": "3bd3ae106664b5c1a5cdc2e99c2d36634f419c7123e639ee519faddfaa047179",
       "bytes": 9830,
@@ -4942,8 +4972,8 @@
     },
     {
       "path": "internal/webui/handlers_admin.go",
-      "sha256": "a64d507bf48749b17c942efd54723ef9c515a8281ea67cdc47adc7620e542a4e",
-      "bytes": 12350,
+      "sha256": "02476782660e0370f0f09cf38fad79d6aa79661e4d721d0b82954cd3220c9b9b",
+      "bytes": 12438,
       "first_party": true
     },
     {
@@ -5002,8 +5032,8 @@
     },
     {
       "path": "internal/webui/handlers_instance.go",
-      "sha256": "a962bd8d3ee617b408413a6b95abbffdee2e1e969da94a74419aa090b9e8dac2",
-      "bytes": 2264,
+      "sha256": "1b6305705b281804a80ced06f567fe65486771b499613b809657e8ab06faa649",
+      "bytes": 6581,
       "first_party": true
     },
     {
@@ -5164,8 +5194,8 @@
     },
     {
       "path": "internal/webui/navigation_browser_test.go",
-      "sha256": "7dd3b90d1cb087b82c79654b09c4acd04586752a1ffa7cc71d4a0508042273ee",
-      "bytes": 4349,
+      "sha256": "f2ad3950e24269e7d5c815380801e0ccadc5ec958ec20592e49a841555fd7322",
+      "bytes": 4379,
       "first_party": true
     },
     {
@@ -5332,14 +5362,14 @@
     },
     {
       "path": "internal/webui/static/app.css",
-      "sha256": "648d156c71d69c8c13e31f4269cba1253efad56f3c97362564f56414f0239a74",
-      "bytes": 37607,
+      "sha256": "88137cba1cb5c02af61ca1fd2a5b6e42416568db3713c9154f3aa2c7ac10b6de",
+      "bytes": 39477,
       "first_party": true
     },
     {
       "path": "internal/webui/static/app.js",
-      "sha256": "f70c4d2c6d4f5f9b08d98e027a693b3dcf46807fcf170b273924041299706517",
-      "bytes": 23809,
+      "sha256": "320ae77cb14582f54c14071bfdc06265dbd4c1aa2d4ec1377fe08258d6e6a248",
+      "bytes": 24079,
       "first_party": true
     },
     {
@@ -5368,8 +5398,8 @@
     },
     {
       "path": "internal/webui/templates/layout.tmpl",
-      "sha256": "bb650d09334e9926ae670d4d7c55ff59a0c3d849aead74008a93d317101c3602",
-      "bytes": 25616,
+      "sha256": "4f6eea10185b8de96e4d7e9be66ebbc5e25e54187b51b860334373548bb7b9db",
+      "bytes": 25811,
       "first_party": true
     },
     {
@@ -5380,8 +5410,8 @@
     },
     {
       "path": "internal/webui/templates/pages/admin.tmpl",
-      "sha256": "d92934069c90be239d5c6fe6a6abf53e9ee7f67883f4aff0f852eb7d3b26a310",
-      "bytes": 27907,
+      "sha256": "bb666466e5f3090c2a36afcd6801500083b367c376216ab90d42dede363d216b",
+      "bytes": 33125,
       "first_party": true
     },
     {
@@ -5511,6 +5541,12 @@
       "first_party": true
     },
     {
+      "path": "internal/webui/tls_test.go",
+      "sha256": "61f29b70b2625c023e31b8047f7f5241f9995431696445a1ac0b8ae246a4519e",
+      "bytes": 1909,
+      "first_party": true
+    },
+    {
       "path": "internal/webui/update_eligibility_browser_test.go",
       "sha256": "d79d7061646a03dbb059f76ac3696d204609e7e3b8c157e35eaa3e6592735e65",
       "bytes": 2617,
@@ -5530,14 +5566,14 @@
     },
     {
       "path": "internal/webui/upgrade_browser_test.go",
-      "sha256": "859dc2501ae576754a1b4e387ed1b5905812c7d0dbf2acb36b2d0c516f4a339c",
-      "bytes": 9063,
+      "sha256": "889fab3c335dd914a0a3f0d748e6964c2cbc706163b55aa273a00990a71c1476",
+      "bytes": 12851,
       "first_party": true
     },
     {
       "path": "internal/webui/webui.go",
-      "sha256": "75706660c8fcf23fe8c33fd528e195d219e347420af16871bed48aae3722a7ba",
-      "bytes": 40510,
+      "sha256": "8724970ebf59db734f1dff97f80d4b474be844bfcc63c4bf2a3578a7451a5027",
+      "bytes": 40853,
       "first_party": true
     },
     {

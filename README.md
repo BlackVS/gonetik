@@ -26,45 +26,34 @@ Open a root shell with `su -` (or use `sudo -i` if your system has sudo). Instal
 the download prerequisites:
 
 ```sh
-apt-get update && apt-get install -y ca-certificates curl
+apt-get update && apt-get install -y ca-certificates curl python3 openssl
 ```
 
-In that root shell, paste this single command, shown on several lines for
-readability. It downloads the published **v0.16.2 Community** Linux/amd64 binary,
-checks the pinned SHA-256 and starts the installer only if every step succeeds:
+Paste this one line in the root shell for **Community v0.16.2**.
 
 ```sh
-( set -eu
-  umask 077
-  work=$(mktemp -d /root/gonetik-install.XXXXXX)
-  cd "$work"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location \
-    --output gonetik-community-linux-amd64 \
-    https://github.com/BlackVS/gonetik/releases/download/v0.16.2/gonetik-community-linux-amd64
-  printf '%s  %s\n' \
-    a7066d3e47a9673b7e8228875c2a6a32fa2c6af1d28ba1b2c4c426d3287cca32 \
-    gonetik-community-linux-amd64 | sha256sum --check --strict -
-  chmod 700 gonetik-community-linux-amd64
-  ./gonetik-community-linux-amd64 install
-)
+(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.16.2)
 ```
 
-Use the hash from this reviewed project README, not a replacement supplied
-beside an untrusted download. This first installation trusts the project README
-and GitHub HTTPS delivery; the command checks the exact binary hash, not the
-release's detached signature. The signed release manifest is available under
-[GitHub Releases](https://github.com/BlackVS/gonetik/releases), and the installed
-updater verifies project signatures for subsequent upgrades. Changing only the
-version in the URL will deliberately fail the pinned-hash check.
+This command trusts the reviewed README and GitHub HTTPS. It checks the
+launcher hash before running Python. The launcher verifies the project
+signature, edition, version, platform, size and binary SHA-256 before starting
+the wizard. On failure stop and check the current README and network access.
+Never skip a failed check.
 
-The wizard asks for the public HTTPS URL, local listen IP and port, first
-administrator and TLS choice. Choose either:
+For the easiest setup use a stable private IP for both HTTPS and the listener.
+For example, use `https://192.168.1.20` and `192.168.1.20:443` with your own
+address. Choose `admin` and `self-signed`. Your browser can warn until you trust
+the certificate. HSTS can block access by DNS name entirely until then.
+Copy only `/etc/gonetik/tls/fullchain.pem` via trusted SSH. Compare the leaf
+certificate SHA-256 fingerprint with the installer console before adding it
+to your client's trust store. Keep the private key on the server.
 
-- **self-signed** to create a certificate locally. Your browser will require
-  explicit trust for that certificate.
-- **provided** to copy your PEM certificate chain and matching unencrypted PEM
-  private key. Supply the full chain, leaf first. For a private CA, also provide
-  its PEM trust file and configure that CA on your clients.
+The published v0.16.2 wizard asks for each setting separately and also
+accepts a supplied certificate. New Community source builds offer Default
+and Advanced setup and use self-signed TLS for fresh installations. Default
+selects the local private IP (choose one if several appear) and leaves web
+upgrades off. Advanced lets you enter a DNS name and customize settings.
 
 When prompted about web upgrades, press Enter to keep them disabled. Choose
 `yes` to install the privileged local systemd helper for signed web upgrades.
@@ -87,11 +76,13 @@ gonetik edition
 Expect `enabled`, `active`, version `v0.16.2` and edition `community`. For a startup
 failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run the
 installer over partial state; it refuses an existing installation to protect it.
-The downloaded binary remains in the private `/root/gonetik-install.*` directory;
-the installed executable is `/usr/local/bin/gonetik`.
+The launcher removes temporary downloads on normal exit. The installed
+executable is `/usr/local/bin/gonetik`.
 
 ### Offline and unattended installation
 
+For [v0.16.2 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.16.2/gonetik-community-linux-amd64),
+the binary SHA-256 is `a7066d3e47a9673b7e8228875c2a6a32fa2c6af1d28ba1b2c4c426d3287cca32`.
 For an offline host, transfer the same verified binary from a connected machine,
 repeat the pinned hash check on the destination, then run its `install` wizard.
 The host needs the system packages already installed; the wizard itself performs
@@ -100,7 +91,7 @@ no downloads or router connections.
 For automation, use `gonetik install --help`: `--headless` requires explicit
 `--url`, `--listen`, `--admin` and `--tls`. Preview with `--dry-run`; apply with
 `--confirm --password-stdin`, supplying the administrator password through private
-stdin rather than a command argument. Provided TLS also needs `--tls-cert` and
+stdin rather than a command argument. In v0.16.2, provided TLS also needs `--tls-cert` and
 `--tls-key`, with `--tls-ca` for a private CA. The same fresh-host checks apply.
 
 ## Build from source (developers)

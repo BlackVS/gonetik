@@ -5,6 +5,7 @@ package webui
 import (
 	"context"
 	"fmt"
+	"github.com/BlackVS/gonetik/internal/edition"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -192,5 +193,94 @@ func TestBrowserUpgradeSourcePreset(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBrowserTLSRotation(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			h, calls, _ := tlsUI(t)
+			server := httptest.NewServer(h)
+			defer server.Close()
+			allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
+			defer stop()
+			browser, closeBrowser := chromedp.NewContext(allocator)
+			defer closeBrowser()
+			ctx, cancel := context.WithTimeout(browser, time.Minute)
+			defer cancel()
+			var overflow, separated bool
+			var image []byte
+			if err := chromedp.Run(ctx,
+				chromedp.EmulateViewport(width, 844),
+				chromedp.Navigate(server.URL+"/ui/admin?tab=instance"),
+				chromedp.WaitVisible("#instance-backup", chromedp.ByQuery),
+				chromedp.Evaluate(`(() => {
+ const cards = [...document.querySelectorAll(".instance-sections > section")];
+ return cards.length === 3 && cards.every((card, i) => {
+   const style = getComputedStyle(card);
+   const gap = i ? card.getBoundingClientRect().top - cards[i-1].getBoundingClientRect().bottom : 0;
+   return parseFloat(style.borderTopWidth) > 0 && (!i || gap >= 16);
+ });
+})()`, &separated),
+				chromedp.Navigate(server.URL+"/ui/admin?tab=certificates"),
+				chromedp.WaitVisible("#instance-tls button", chromedp.ByQuery),
+				chromedp.Evaluate("document.documentElement.scrollWidth>window.innerWidth", &overflow),
+				chromedp.Screenshot("#instance-tls", &image, chromedp.ByQuery),
+				chromedp.Click("#instance-tls button", chromedp.ByQuery),
+				chromedp.WaitVisible("dialog[open]", chromedp.ByQuery),
+				chromedp.Click("dialog[open] button[type=submit]", chromedp.ByQuery),
+				chromedp.WaitVisible("#tls-requested", chromedp.ByQuery),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if dir := os.Getenv("GONETIK_UPGRADE_SCREENSHOTS"); dir != "" {
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("tls-%d.png", width)), image, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !separated {
+				t.Fatal("instance sections need separate borders and vertical gaps")
+			}
+			if overflow || calls.Load() != 1 {
+				t.Fatalf("overflow %v, calls %d", overflow, calls.Load())
+			}
+		})
+	}
+}
+
+func TestBrowserTLSMethods(t *testing.T) {
+	h, calls, p := tlsUI(t)
+	p.ID = ""
+	server := httptest.NewServer(h)
+	defer server.Close()
+	allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
+	defer stop()
+	ctx, cancel := chromedp.NewContext(allocator)
+	defer cancel()
+	ctx, finish := context.WithTimeout(ctx, time.Minute)
+	defer finish()
+	for _, width := range []int64{390, 1280} {
+		var options int
+		if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=certificates"), chromedp.WaitVisible(".tls-methods", chromedp.ByQuery), chromedp.Evaluate(`document.querySelectorAll(".tls-methods input[type=radio]").length`, &options)); err != nil {
+			t.Fatal(err)
+		}
+		if edition.Current().Name == "community" {
+			if options != 0 {
+				t.Fatal("paid methods in Community")
+			}
+			continue
+		}
+		if options != 4 {
+			t.Fatal("missing TLS options")
+		}
+		for _, m := range []string{"dns-01", "http-01", "provided", "self"} {
+			var ok bool
+			if err := chromedp.Run(ctx, chromedp.Click(".tls-methods input[value="+m+"]", chromedp.ByQuery), chromedp.WaitVisible(".tls-"+m, chromedp.ByQuery), chromedp.Evaluate(`Array.from(document.querySelectorAll(".tls-guide")).filter(n=>n.offsetHeight).length===1 && document.documentElement.scrollWidth<=innerWidth`, &ok)); err != nil {
+				t.Fatal(err)
+			}
+			if !ok || calls.Load() != 0 {
+				t.Fatal("unexpected TLS method layout or confirmation", m)
+			}
+		}
 	}
 }

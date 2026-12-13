@@ -189,6 +189,8 @@ type Config struct {
 	Sessions    Sessions
 	Logger      *slog.Logger
 	Version     string
+	ServerLeaf  []byte
+	TLSCall     func(context.Context, string) (selfupdate.TLSPreview, error)
 	UpgradeCall func(context.Context, string, string, any) (selfupdate.Status, error)
 	// Retention contains legacy configuration values, shown alongside selection on the admin
 	// page (it is config-driven, not editable at runtime).
@@ -316,6 +318,7 @@ func (u *ui) confirmedTyping(w http.ResponseWriter, r *http.Request, kind, summa
 		"config_backup-create": "Create config backup", "binary_backup-create": "Create binary backup",
 		"backup-delete":     "Delete backup",
 		"notification-test": "Send test notification",
+		"instance-tls":      "Replace HTTPS certificate",
 		"instance-upgrade":  "Upgrade Gonetik",
 		"config-check-run":  "Run config check",
 		"s3-inspect":        "Inspect saved destination", "s3-delete": "Delete destination",
@@ -396,6 +399,9 @@ func Handler(c Config) http.Handler { return newUI(c).routes() }
 const confirmTTL = 10 * time.Minute
 
 func newUI(c Config) *ui {
+	if c.TLSCall == nil {
+		c.TLSCall = selfupdate.LocalTLS
+	}
 	if c.UpgradeCall == nil {
 		c.UpgradeCall = selfupdate.LocalCall
 	}
@@ -569,6 +575,8 @@ func (u *ui) routes() http.Handler {
 		r.Get("/audit", u.auditPage)
 		r.Get("/admin", u.adminPage)
 		r.Post("/admin/instance", u.instanceURLSave)
+		r.Get("/admin/tls/download", u.tlsDownload)
+		r.Post("/admin/tls/confirm", u.tlsConfirm)
 		r.Get("/admin/upgrade/status", u.upgradeStatus)
 		r.Post("/admin/upgrade/source", u.upgradeSourceSave)
 		r.Post("/admin/upgrade/check", u.upgradeCheck)
@@ -695,6 +703,8 @@ func (u *ui) newPage(r *http.Request, title string, data any) page {
 
 func adminSectionTitle(section string) string {
 	switch section {
+	case "certificates":
+		return "Certificates"
 	case "instance":
 		return "Instance"
 	case "access":

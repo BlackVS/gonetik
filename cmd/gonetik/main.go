@@ -63,6 +63,7 @@ func rootCmd() *cobra.Command {
 	root.AddCommand(upgradeIdentityCmd())
 	root.AddCommand(serveCmd(&cfgPath))
 	root.AddCommand(installCmd())
+	root.AddCommand(tlsCmd())
 	root.AddCommand(licensesCmd())
 	root.AddCommand(releaseSignCmd())
 	root.AddCommand(releaseManifestCmd())

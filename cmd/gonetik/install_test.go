@@ -197,3 +197,62 @@ func TestInstallWebUpdaterOptIn(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallDefaultSelection(t *testing.T) {
+	for _, tt := range []struct {
+		ips         []string
+		answers     []string
+		url, listen string
+	}{
+		{[]string{"192.168.1.7"}, nil, "https://192.168.1.7", "192.168.1.7:443"},
+		{[]string{"10.1.2.3", "fd00::7"}, []string{"", "3", "-1", "2"}, "https://[fd00::7]", "[fd00::7]:443"},
+	} {
+		var o installOptions
+		var out bytes.Buffer
+		err := installDefault(&out, &o, tt.ips, func(string, string) (string, error) {
+			if len(tt.answers) == 0 {
+				t.Fatal("unexpected prompt")
+			}
+			a := tt.answers[0]
+			tt.answers = tt.answers[1:]
+			return a, nil
+		})
+		if err != nil || o.URL != tt.url || o.Listen != tt.listen || o.Admin != "admin" || o.TLS != "self-signed" || o.EnableWeb || !o.quick || len(tt.answers) != 0 {
+			t.Fatalf("defaults: %+v, %v", o, err)
+		}
+		p, err := prepareInstall(o, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		printInstallPlan(&out, p)
+		for _, part := range []string{tt.url, "HSTS", "Web upgrades", "disabled"} {
+			if !strings.Contains(out.String(), part) {
+				t.Errorf("missing %q in %q", part, out.String())
+			}
+		}
+	}
+	if installDefault(&bytes.Buffer{}, &installOptions{}, nil, nil) == nil {
+		t.Error("accepted no addresses")
+	}
+}
+
+func TestInstallExportLeafOnly(t *testing.T) {
+	p, err := prepareInstall(installTestOptions(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	data := append(append([]byte{}, p.cert...), p.key...)
+	if err := writePublicLeaf(&out, &diag, data, p.fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), p.cert) || !strings.Contains(diag.String(), p.fingerprint) || strings.Contains(diag.String(), "PRIVATE") {
+		t.Fatal("incorrect public export")
+	}
+	for _, bad := range [][]byte{data, p.key, []byte("broken")} {
+		out.Reset()
+		if writePublicLeaf(&out, &diag, bad, strings.Repeat("0", 64)) == nil || out.Len() > 0 {
+			t.Error("exported invalid or mismatched certificate")
+		}
+	}
+}

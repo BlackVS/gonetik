@@ -562,3 +562,9 @@
 	});
 /* gonetik:optional-scripts */
 })();
+
+// Certificates moved out of Instance. Preserve existing deep links.
+if (location.pathname === "/ui/admin" && location.hash === "#instance-tls" &&
+    new URLSearchParams(location.search).get("tab") === "instance") {
+  location.replace("/ui/admin?tab=certificates");
+}

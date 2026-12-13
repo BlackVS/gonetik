@@ -41,7 +41,7 @@ func TestBrowserGroupedNavigation(t *testing.T) {
 			if err := chromedp.Run(ctx, chromedp.Focus(`#site-nav a`, chromedp.ByQuery)); err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"/ui/", "/ui/devices", "/ui/admin?tab=groups", "/ui/recovery", "/ui/diff", "/ui/changes", "/ui/security", "/ui/security/config-checks", "/ui/campaigns", "/ui/jobs", "/ui/external-copies", "/ui/audit", "/ui/admin?tab=instance", "/ui/admin?tab=access", "/ui/admin?tab=backups", "/ui/admin?tab=notifications", "/ui/account"} {
+			for _, path := range []string{"/ui/", "/ui/devices", "/ui/admin?tab=groups", "/ui/recovery", "/ui/diff", "/ui/changes", "/ui/security", "/ui/security/config-checks", "/ui/campaigns", "/ui/jobs", "/ui/external-copies", "/ui/audit", "/ui/admin?tab=instance", "/ui/admin?tab=certificates", "/ui/admin?tab=access", "/ui/admin?tab=backups", "/ui/admin?tab=notifications", "/ui/account"} {
 				if (path == "/ui/changes" && !hasCapability("configuration.changes")) || (path == "/ui/external-copies" && !hasCapability("storage.s3")) {
 					continue
 				}

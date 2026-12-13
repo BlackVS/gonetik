@@ -1,18 +1,25 @@
-# Gonetik Community v0.16.2
+# Gonetik Community v0.17.0
 
-Config checks now recognize RouterOS management service restrictions written
-as either `address` or `available-from`. The sidebar and instance settings show
-the installed Community edition alongside its version.
+The Linux installer now offers Default and Advanced setup. Default uses
+a private IP address, HTTPS on port 443 and a self-signed certificate.
+Choose Advanced to use a DNS name, change the listen address or enable
+web upgrades. The Community launcher verifies the signed download
+before starting the wizard.
 
-On a fresh Linux installation, choose web upgrades in the wizard or pass
-`--enable-web` in headless mode. The default is off. If interrupted during
-this step, the installer waits for the helper and explains how to check its
-status. Existing installations keep their settings.
+Settings → Instance separates backups, upgrades and address settings.
+Settings → Certificates shows the active certificate and lets you download
+its public part. Check the SHA-256 fingerprint on the host before trusting
+it. Browsers can block a DNS name protected by HSTS until trust is set up.
 
-Update settings offer a Community preset. Configurable repository details remain
-available under Custom source in Advanced settings. Subscription is shown as
-unavailable because subscription services are not implemented. Selecting a source
-does not change the installed edition.
+For a replacement, prepare a new self-signed certificate on the host
+and confirm in the terminal or through a temporary administrator approval
+in the web UI. The service restarts briefly and checks HTTPS. Keep the
+host console available for the rollback instructions.
+
+Existing supplied certificates remain usable after upgrading.
+Fresh Community installations and new replacements use self-signed
+certificates. Choose Home or Pro for new supplied certificates or
+automated Let's Encrypt renewal.
 
 Use the Community bundle for a fresh Community installation or a supported
 Community upgrade. Conversion from an existing Home, Pro or legacy full

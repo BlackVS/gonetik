@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,9 +39,10 @@ import (
 
 // Server carries the API's dependencies.
 type Server struct {
-	Store  *sqlite.Store
-	Engine *jobs.Engine // nil in tests that only exercise reads
-	Logger *slog.Logger
+	serverLeaf []byte
+	Store      *sqlite.Store
+	Engine     *jobs.Engine // nil in tests that only exercise reads
+	Logger     *slog.Logger
 	// Version identifies the running build (stamped in main via ldflags);
 	// served by GET /version.
 	Version VersionInfo
@@ -114,7 +116,7 @@ func (s *Server) Handler() http.Handler {
 		Logger: s.Logger, Version: s.Version.Version, RunDetached: s.runDetached,
 		Retention: s.retentionInfo(), Require2FA: s.Require2FA,
 		ExternalURL: s.ExternalURL, HostExternalURL: s.HostExternalURL, ExternalURLManaged: s.ExternalURLManaged,
-		InstanceBackup: s.InstanceBackup,
+		InstanceBackup: s.InstanceBackup, ServerLeaf: s.serverLeaf,
 	}))
 	r.Route("/api/v1", func(r chi.Router) {
 		// Session bootstrap: login IS the authentication (rate-limited),
@@ -209,13 +211,19 @@ func (s *Server) Run(ctx context.Context, listen, certPath, keyPath string) erro
 	defer bgCancel()
 	s.bgCtx = bgCtx
 
+	pair, loadErr := tls.LoadX509KeyPair(certPath, keyPath)
+	if loadErr != nil {
+		return loadErr
+	}
+	s.serverLeaf = pair.Certificate[0]
 	srv := &http.Server{
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{pair}},
 		Addr:              listen,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	s.Logger.Info("api listening", "addr", "https://"+listen)
-	err := serveWithStateLifetime(ctx, srv, func() error { return srv.ListenAndServeTLS(certPath, keyPath) })
+	err := serveWithStateLifetime(ctx, srv, func() error { return srv.ListenAndServeTLS("", "") })
 	bgCancel()
 
 	// Wait for in-flight background work to wind down (a signalled campaign
