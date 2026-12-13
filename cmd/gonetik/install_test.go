@@ -175,3 +175,25 @@ func TestInstallPEMSizeAndType(t *testing.T) {
 		t.Fatal("oversized file accepted")
 	}
 }
+
+func TestInstallWebUpdaterOptIn(t *testing.T) {
+	flag := installCmd().Flags().Lookup("enable-web")
+	if flag == nil || flag.DefValue != "false" {
+		t.Fatal("web upgrades must default to disabled")
+	}
+	for _, enabled := range []bool{false, true} {
+		opts := installTestOptions()
+		opts.EnableWeb = enabled
+		plan, err := prepareInstall(opts, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		printInstallPlan(&output, plan)
+		if strings.Contains(output.String(), "gonetik-updater.service (root)") != enabled ||
+			strings.Contains(output.String(), "gonetik-updater.socket") != enabled ||
+			strings.Contains(output.String(), "Web upgrades: disabled.") == enabled {
+			t.Fatalf("unexpected plan for enable-web=%t: %s", enabled, output.String())
+		}
+	}
+}

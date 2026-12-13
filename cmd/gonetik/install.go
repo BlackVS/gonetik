@@ -28,6 +28,7 @@ import (
 )
 
 type installOptions struct {
+	EnableWeb                                bool
 	URL, Listen, Admin, TLS, Cert, Key, CA   string
 	Headless, Confirm, PasswordStdin, DryRun bool
 }
@@ -61,6 +62,24 @@ func installCmd() *cobra.Command {
 				}
 				if err := installWizard(cmd.OutOrStdout(), &o); err != nil {
 					return err
+				}
+				if !cmd.Flags().Changed("enable-web") {
+					answer, err := installPrompt(cmd.OutOrStdout(), "Enable web upgrades with a privileged local systemd helper? (yes/no)", "no")
+					if err != nil {
+						return err
+					}
+					switch strings.ToLower(answer) {
+					case "yes", "y":
+						o.EnableWeb = true
+					case "no", "n":
+					default:
+						return errors.New("answer yes or no for web upgrades")
+					}
+				}
+			}
+			if o.EnableWeb {
+				if _, err := embeddedReleaseKey(); err != nil {
+					return fmt.Errorf("cannot enable web upgrades: %w", err)
 				}
 			}
 			p, err := prepareInstall(o, time.Now())
@@ -97,6 +116,7 @@ func installCmd() *cobra.Command {
 		},
 	}
 	f := c.Flags()
+	f.BoolVar(&o.EnableWeb, "enable-web", false, "enable the privileged local web upgrade helper after installation")
 	f.BoolVar(&o.Headless, "headless", false, "do not prompt; require explicit options")
 	f.BoolVar(&o.Confirm, "confirm", false, "approve the displayed host changes and service startup")
 	f.BoolVar(&o.PasswordStdin, "password-stdin", false, "read the first administrator password from stdin (headless only)")
@@ -362,6 +382,11 @@ func installSelfSigned(host string, now time.Time) ([]byte, []byte, error) {
 }
 
 func printInstallPlan(out io.Writer, p *installPlan) {
+	if p.EnableWeb {
+		fmt.Fprintln(out, "Web upgrades: install gonetik-updater.service (root) and enable gonetik-updater.socket after HTTPS verification.")
+	} else {
+		fmt.Fprintln(out, "Web upgrades: disabled.")
+	}
 	fmt.Fprintf(out, "Install this executable as /usr/local/bin/gonetik\nService: gonetik.service, account: gonetik (no interactive login)\nConfiguration: /etc/gonetik/config.yaml\nTLS files: /etc/gonetik/tls/\nPrivate state: /var/lib/gonetik and /var/lib/gonetik-external-copies\nHTTPS: %s (listen %s)\nAdministrator: %s; second-factor enrollment required\nTLS: %s; certificate SHA-256: %s\nMemory limit: 768 MiB; swap limit: 128 MiB\n", p.URL, p.Listen, p.Admin, p.TLS, p.fingerprint)
 	if p.TLS == "self-signed" {
 		fmt.Fprintln(out, "Self-signed TLS: explicitly trust the certificate on operator devices; browsers will warn until then.")

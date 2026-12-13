@@ -326,13 +326,16 @@ var serviceDefaults = []serviceDefault{
 		note: "added enabled by default in RouterOS 7.22 on TCP/443 with no address restriction; it shares 443 with www-ssl and most operators never enabled it"},
 }
 
-// serviceAddressRestricted reports whether a service's visible /ip service line
-// scopes it with a non-empty address= — a deliberate, bounded listener rather
-// than an open default. (`address=""` in an export is not a restriction.) A
-// service the config never mentions has no line and is therefore not restricted.
+// serviceAddressRestricted accepts both spellings of the service source list.
+// RouterOS 7.25.2 exports use available-from; older exports use address.
+// An absent or empty property is not a restriction.
 func serviceAddressRestricted(c *Config, name string) bool {
 	line, ok := serviceLine(c, name)
-	return ok && strings.Contains(line, "address=") && !strings.Contains(line, `address=""`)
+	if !ok {
+		return false
+	}
+	props := lineProps(line)
+	return strings.TrimSpace(props["address"]) != "" || strings.TrimSpace(props["available-from"]) != ""
 }
 
 // serviceState reports whether a service is enabled, seeing through the defaults
@@ -343,7 +346,7 @@ func serviceAddressRestricted(c *Config, name string) bool {
 func serviceState(c *Config, d serviceDefault) (enabled, byDefault, decided bool) {
 	if line, ok := serviceLine(c, d.name); ok {
 		// The export mentions it: trust the visible state.
-		return !strings.Contains(line, "disabled=yes"), false, true
+		return propValue(line, "disabled") != "yes", false, true
 	}
 	// Silent in the export means the service is at its default — but only say so
 	// on a version where that default applies. Below the service's since-version
@@ -440,12 +443,12 @@ func DefaultRules() []Rule {
 				var out []Finding
 				for _, svc := range managementServices {
 					line, ok := serviceLine(c, svc)
-					if !ok || strings.Contains(line, "disabled=yes") {
+					if !ok || propValue(line, "disabled") == "yes" {
 						continue
 					}
-					if !strings.Contains(line, "address=") {
+					if !serviceAddressRestricted(c, svc) {
 						out = append(out, Finding{Section: "/ip service",
-							Message: fmt.Sprintf("service %q accepts connections from any address (no address= restriction)", svc)})
+							Message: fmt.Sprintf("service %q accepts connections from any address (no address= or available-from= restriction)", svc)})
 					}
 				}
 				return out

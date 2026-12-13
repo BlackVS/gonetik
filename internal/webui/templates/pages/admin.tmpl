@@ -305,10 +305,11 @@
 {{define "instance-upgrade-status"}}
 {{$u := .Data.Instance.Upgrade}}{{$s := $u.Status}}
 <div id="instance-upgrade-status" class="stack" data-busy="{{if or $s.Busy $u.Unavailable}}true{{else}}false{{end}}" data-upgrade-phase="{{$s.Phase}}" {{if $u.Watch}}hx-get="/ui/admin/upgrade/status?watch=1" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
-<p>Installed version: <strong>{{$u.Version}}</strong></p>
+<p>Installed version: <strong>Gonetik {{binaryEdition}} {{$u.Version}}</strong></p>
 {{if $u.Unavailable}}
 <p class="warn">{{$u.Unavailable}}</p>
-{{if $u.Watch}}<p>Waiting for the service to return. This page will retry.</p>{{else}}<p>A host administrator can enable the local helper with <code>gonetik upgrade enable-web</code> after installing a build with the project verification key.</p>{{end}}
+{{if $u.Watch}}<p>Waiting for the service to return. This page will retry.</p>{{else}}<p>To enable web upgrades, run <code>gonetik upgrade enable-web</code> once as <strong>root</strong> on the Gonetik host, then refresh the status below. The build must include the project verification key.</p>
+<p>{{if eq binaryEdition "Community"}}After enabling the helper and refreshing the status, choose Community to get public releases from GitHub.{{else}}For {{binaryEdition}}, configure a custom release source or use a signed offline bundle from the command line. The public GitHub releases are for Community only.{{end}}</p>{{end}}
 {{else}}
 <p>Status: <span class="pill {{pill $s.Phase}}">{{if $s.Phase}}{{$s.Phase}}{{else}}Not checked{{end}}</span></p>
 {{if $s.Error}}<p class="bad">{{$s.Error}}</p>{{end}}
@@ -339,6 +340,6 @@
 </form>
 {{end}}
 {{end}}
-<a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a>
+<div class="btn-row"><a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a></div>
 </div>
 {{end}}

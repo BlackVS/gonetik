@@ -389,3 +389,41 @@ func TestPrereleaseDefaultServiceAssessment(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceRestrictionPropertyNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, properties     string
+		restricted, disabled bool
+	}{
+		{"legacy", "address=192.0.2.0/24", true, false},
+		{"current", "available-from=192.0.2.0/24", true, false},
+		{"quoted list", `available-from="192.0.2.0/24,2001:db8::/32"`, true, false},
+		{"legacy empty", `address=""`, false, false},
+		{"current empty", `available-from=""`, false, false},
+		{"absent", "port=22", false, false},
+		{"comment only", `comment="address=192.0.2.0/24 available-from=192.0.2.0/24"`, false, false},
+		{"disabled", "disabled=yes", false, true},
+		{"disabled in comment", `comment="disabled=yes"`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, svc := range []string{"ssh", "winbox", "reverse-proxy"} {
+				canon := "/ip service\nset " + svc + " " + tc.properties + "\n"
+				findings := RunOn(canon, "7.25.2", DefaultRules())
+				rule := "service-unrestricted"
+				if svc == "reverse-proxy" {
+					rule = "default-service-listening"
+				}
+				found := false
+				for _, f := range findings {
+					if f.RuleID == rule && strings.Contains(f.Message, `service "`+svc+`"`) {
+						found = true
+					}
+				}
+				want := !tc.restricted && !tc.disabled
+				if found != want {
+					t.Errorf("%s: unrestricted finding=%v, want %v; findings=%+v", svc, found, want, findings)
+				}
+			}
+		})
+	}
+}

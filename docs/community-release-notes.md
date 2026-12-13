@@ -1,8 +1,13 @@
-# Gonetik Community v0.16.1
+# Gonetik Community v0.16.2
 
-This is the first signed Community release, built on GitHub from the reviewed
-public source. It includes router configuration and binary backups, recovery,
-updates and security checks, with API and MCP access to the included capabilities.
+Config checks now recognize RouterOS management service restrictions written
+as either `address` or `available-from`. The sidebar and instance settings show
+the installed Community edition alongside its version.
+
+On a fresh Linux installation, choose web upgrades in the wizard or pass
+`--enable-web` in headless mode. The default is off. If interrupted during
+this step, the installer waits for the helper and explains how to check its
+status. Existing installations keep their settings.
 
 Update settings offer a Community preset. Configurable repository details remain
 available under Custom source in Advanced settings. Subscription is shown as

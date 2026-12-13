@@ -12,6 +12,13 @@ func TestBrowserInstanceURLPendingRestart(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ctx, _ := browserOpen(t, width, 900, "/ui/admin?tab=instance", nil)
+			var compact bool
+			if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+                const link = document.querySelector('#instance-upgrade-status a[href$="#gonetik-upgrade"]');
+                return link && link.offsetWidth > 0 && link.offsetWidth < link.parentElement.clientWidth && link.getBoundingClientRect().right <= innerWidth;
+            })()`, &compact)); err != nil || !compact {
+				t.Fatalf("upgrade refresh link should fit its content and viewport: %v", err)
+			}
 			var active string
 			if _, err := chromedp.RunResponse(ctx,
 				chromedp.Text(`#instance-active-url`, &active, chromedp.ByQuery),

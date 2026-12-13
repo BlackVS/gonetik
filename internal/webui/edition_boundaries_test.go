@@ -18,6 +18,18 @@ import (
 	"testing"
 )
 
+func TestInstalledBinaryLabel(t *testing.T) {
+	h, _ := testUI(t)
+	label := "Gonetik " + map[string]string{"community": "Community", "home": "Home", "pro": "Pro", "full": "Full"}[edition.Current().Name] + " test"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/admin?tab=instance", nil))
+	for _, want := range []string{`class="footer-meta">` + label + `</div>`, "Installed version: <strong>" + label + "</strong>"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("HTTP %d: missing %q", w.Code, want)
+		}
+	}
+}
+
 func TestEditionAssetsAndUnavailableRoutes(t *testing.T) {
 	h, _ := testUI(t)
 	for _, tc := range []struct{ cap, path, marker, page string }{

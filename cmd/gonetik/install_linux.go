@@ -203,11 +203,36 @@ func installDirectory(path string, mode os.FileMode, uid, gid int) error {
 	return os.Chmod(path, mode)
 }
 
-func applyInstall(ctx context.Context, p *installPlan, password []byte, out io.Writer) (result error) {
-	// Scope signal handling to confirmed apply, after terminal password input.
-	// Keep it installed through the independent, bounded cleanup below.
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+func applyInstall(ctx context.Context, p *installPlan, password []byte, out io.Writer) error {
+	// Keep signal handling active through both installation and optional setup.
+	interrupted, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := installService(interrupted, p, password, out); err != nil {
+		return err
+	}
+	if !p.EnableWeb {
+		fmt.Fprintln(out, "To enable web upgrades later, run gonetik upgrade enable-web as root with a build containing the project verification key.")
+		return nil
+	}
+	// Once launched, await the fixed helper even on a terminal signal. Killing
+	// its client cannot undo a socket activation already submitted to systemd.
+	helper, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	err := interrupted.Err()
+	if err == nil {
+		_, err = installRun(helper, nil, installBinary, "upgrade", "enable-web")
+	}
+	if interrupted.Err() != nil {
+		return errors.New("Gonetik installation succeeded, but web updater setup was interrupted. Activation may have completed. Refresh upgrade status in Settings > Instance. If unavailable, retry as root with gonetik upgrade enable-web")
+	}
+	if err != nil {
+		return fmt.Errorf("Gonetik installation succeeded, but web updater setup failed. Retry as root with gonetik upgrade enable-web: %w", err)
+	}
+	fmt.Fprintln(out, "Web updater enabled. Configure the release source in Settings > Instance.")
+	return nil
+}
+
+func installService(ctx context.Context, p *installPlan, password []byte, out io.Writer) (result error) {
 	fd, err := unix.Open("/run/lock/gonetik-install.lock", unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err

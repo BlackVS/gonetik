@@ -15,6 +15,22 @@ func (u *ui) unavailable(w http.ResponseWriter, r *http.Request, id capability.I
 	u.fail(w, r, http.StatusForbidden, err.Error())
 }
 
+// binaryEdition identifies the running build independently of subscription status.
+func binaryEdition() string {
+	name := edition.Current().Name
+	switch name {
+	case "community":
+		return "Community"
+	case "home":
+		return "Home"
+	case "pro":
+		return "Pro"
+	case "full":
+		return "Full"
+	}
+	return name
+}
+
 func hasCapability(id string) bool { return edition.Current().Capabilities.Has(capability.ID(id)) }
 
 func (u *ui) needJobCapability(w http.ResponseWriter, r *http.Request, kind domain.JobKind) bool {

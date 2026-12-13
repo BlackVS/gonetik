@@ -728,6 +728,7 @@ func sinceAt(now, t time.Time) string {
 
 func parseTemplates() (*template.Template, map[string]*template.Template) {
 	funcs := template.FuncMap{
+		"binaryEdition":     binaryEdition,
 		"hasCapability":     hasCapability,
 		"jobAvailable":      jobAvailable,
 		"osUpdateAvailable": func(d domain.Device) bool { return savedUpdateTab(d, "").OSUpdateAvailable() },
