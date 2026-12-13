@@ -29,10 +29,10 @@ the download prerequisites:
 apt-get update && apt-get install -y ca-certificates curl python3 openssl
 ```
 
-Paste this one line in the root shell for **Community v0.16.2**.
+Paste this one line in the root shell for **Community v0.17.0**.
 
 ```sh
-(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.16.2)
+(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.17.0)
 ```
 
 This command trusts the reviewed README and GitHub HTTPS. It checks the
@@ -41,22 +41,16 @@ signature, edition, version, platform, size and binary SHA-256 before starting
 the wizard. On failure stop and check the current README and network access.
 Never skip a failed check.
 
-For the easiest setup use a stable private IP for both HTTPS and the listener.
-For example, use `https://192.168.1.20` and `192.168.1.20:443` with your own
-address. Choose `admin` and `self-signed`. Your browser can warn until you trust
-the certificate. HSTS can block access by DNS name entirely until then.
-Copy only `/etc/gonetik/tls/fullchain.pem` via trusted SSH. Compare the leaf
-certificate SHA-256 fingerprint with the installer console before adding it
-to your client's trust store. Keep the private key on the server.
+Choose **Default** to use a private IP address, the `admin` account and
+self-signed HTTPS. Select the address if the host has several. Default
+leaves web upgrades disabled. Choose **Advanced** to enter a DNS name,
+customize the listener and administrator or enable the privileged helper
+for signed web upgrades.
 
-The published v0.16.2 wizard asks for each setting separately and also
-accepts a supplied certificate. New Community source builds offer Default
-and Advanced setup and use self-signed TLS for fresh installations. Default
-selects the local private IP (choose one if several appear) and leaves web
-upgrades off. Advanced lets you enter a DNS name and customize settings.
-
-When prompted about web upgrades, press Enter to keep them disabled. Choose
-`yes` to install the privileged local systemd helper for signed web upgrades.
+Your browser may warn until you trust the certificate. HSTS can block
+access by DNS name until then. Copy only `/etc/gonetik/tls/fullchain.pem`
+via trusted SSH. Compare the certificate SHA-256 fingerprint with the
+installer console before trusting it. Keep the private key on the server.
 
 Review the displayed paths and service settings, type `install`, then enter the
 administrator password twice. The wizard creates the service account and private
@@ -73,7 +67,7 @@ gonetik --version
 gonetik edition
 ```
 
-Expect `enabled`, `active`, version `v0.16.2` and edition `community`. For a startup
+Expect `enabled`, `active`, version `v0.17.0` and edition `community`. For a startup
 failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run the
 installer over partial state; it refuses an existing installation to protect it.
 The launcher removes temporary downloads on normal exit. The installed
@@ -81,8 +75,8 @@ executable is `/usr/local/bin/gonetik`.
 
 ### Offline and unattended installation
 
-For [v0.16.2 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.16.2/gonetik-community-linux-amd64),
-the binary SHA-256 is `a7066d3e47a9673b7e8228875c2a6a32fa2c6af1d28ba1b2c4c426d3287cca32`.
+For [v0.17.0 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.17.0/gonetik-community-linux-amd64),
+the binary SHA-256 is `36a9d59c23455794f2073f807791298765827cb7a4cd2bca69b2e3e135949a40`.
 For an offline host, transfer the same verified binary from a connected machine,
 repeat the pinned hash check on the destination, then run its `install` wizard.
 The host needs the system packages already installed; the wizard itself performs
@@ -91,8 +85,8 @@ no downloads or router connections.
 For automation, use `gonetik install --help`: `--headless` requires explicit
 `--url`, `--listen`, `--admin` and `--tls`. Preview with `--dry-run`; apply with
 `--confirm --password-stdin`, supplying the administrator password through private
-stdin rather than a command argument. In v0.16.2, provided TLS also needs `--tls-cert` and
-`--tls-key`, with `--tls-ca` for a private CA. The same fresh-host checks apply.
+stdin rather than a command argument. Use `--tls self-signed` for Community.
+The same fresh-host checks apply.
 
 ## Build from source (developers)
 
