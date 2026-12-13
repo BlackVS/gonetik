@@ -17,6 +17,9 @@ to this host. Allow your management clients to reach its HTTPS port and the host
 to reach the routers' SSH ports. Installing Gonetik does not configure routers.
 Do not use this fresh-install procedure over an existing Gonetik installation.
 
+Before installing, take a clean VM or container snapshot. If setup stops after
+confirmation, follow [Recover an incomplete installation](docs/install.md).
+
 ### Download, verify and start the wizard
 
 Open a root shell with `su -` (or use `sudo -i` if your system has sudo). Install
@@ -27,7 +30,7 @@ apt-get update && apt-get install -y ca-certificates curl
 ```
 
 In that root shell, paste this single command, shown on several lines for
-readability. It downloads the published **v0.16.1 Community** Linux/amd64 binary,
+readability. It downloads the published **v0.16.2 Community** Linux/amd64 binary,
 checks the pinned SHA-256 and starts the installer only if every step succeeds:
 
 ```sh
@@ -37,9 +40,9 @@ checks the pinned SHA-256 and starts the installer only if every step succeeds:
   cd "$work"
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location \
     --output gonetik-community-linux-amd64 \
-    https://github.com/BlackVS/gonetik/releases/download/v0.16.1/gonetik-community-linux-amd64
+    https://github.com/BlackVS/gonetik/releases/download/v0.16.2/gonetik-community-linux-amd64
   printf '%s  %s\n' \
-    b2a5de434511377ffffe668a1b2b24a30b7970d0d84b0e20d139b7d9e9cd5717 \
+    a7066d3e47a9673b7e8228875c2a6a32fa2c6af1d28ba1b2c4c426d3287cca32 \
     gonetik-community-linux-amd64 | sha256sum --check --strict -
   chmod 700 gonetik-community-linux-amd64
   ./gonetik-community-linux-amd64 install
@@ -63,6 +66,9 @@ administrator and TLS choice. Choose either:
   private key. Supply the full chain, leaf first. For a private CA, also provide
   its PEM trust file and configure that CA on your clients.
 
+When prompted about web upgrades, press Enter to keep them disabled. Choose
+`yes` to install the privileged local systemd helper for signed web upgrades.
+
 Review the displayed paths and service settings, type `install`, then enter the
 administrator password twice. The wizard creates the service account and private
 state, starts the service and verifies HTTPS. It prints the web address when the
@@ -78,7 +84,7 @@ gonetik --version
 gonetik edition
 ```
 
-Expect `enabled`, `active`, version `v0.16.1` and edition `community`. For a startup
+Expect `enabled`, `active`, version `v0.16.2` and edition `community`. For a startup
 failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run the
 installer over partial state; it refuses an existing installation to protect it.
 The downloaded binary remains in the private `/root/gonetik-install.*` directory;

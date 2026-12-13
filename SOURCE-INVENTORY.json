@@ -22,8 +22,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "7b2d4ba1dd917d9767dc7a4c9d3f9b188c76fd2759a731c5b309b6532356b7bd",
-      "bytes": 6838,
+      "sha256": "e2024a6ef954fd195f537b1a6181235fff42f4881e3a7ea3906f8337d3514cec",
+      "bytes": 7149,
       "first_party": true
     },
     {
@@ -720,6 +720,12 @@
       "path": "docs/community-release-notes.md",
       "sha256": "cf7684f6e247478aa35e9c92b2f32e6b17835b0d487fc2c48655fea70daba356",
       "bytes": 1417,
+      "first_party": true
+    },
+    {
+      "path": "docs/install.md",
+      "sha256": "073cefcf348b1f56f47d988084f1f83ec8cf0991c5ac3e0b63add0d60358992f",
+      "bytes": 1882,
       "first_party": true
     },
     {
