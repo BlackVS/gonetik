@@ -116,6 +116,7 @@ func (s *session) Facts(ctx context.Context) (driver.Facts, error) {
 	if out, err := s.runner.Run(ctx, "/system/routerboard/print"); err == nil {
 		rb := rosparse.ParseKV(out)
 		f.Serial = rb["serial-number"]
+		f.FirmwareCurrent, f.FirmwareUpgrade = boardVersions(rb)
 		if f.Board == "" {
 			f.Board = rb["model"]
 		}

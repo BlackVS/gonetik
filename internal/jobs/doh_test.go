@@ -1,0 +1,115 @@
+package jobs
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BlackVS/gonetik/internal/domain"
+)
+
+type dohSession struct {
+	fakeSession
+	replies map[string]string
+	closed  bool
+}
+
+func (s *dohSession) Close() error { s.closed = true; return nil }
+func (s *dohSession) Run(ctx context.Context, cmd string) (string, error) {
+	if v, ok := s.replies[cmd]; ok {
+		return v, nil
+	}
+	return "", fmt.Errorf("private URL must never be echoed")
+}
+
+func TestDoHLive(t *testing.T) {
+	ctx := context.Background()
+	session := &dohSession{replies: map[string]string{
+		globalDoH: "32:false:0:0", globalProvider: "google", forwarderDoH: "3\r\n1:true\r\n2:false\r\n1:", builtinTrust: "default", defaultTrust: "fetch;dns", routerTime: fmt.Sprint(time.Now().Add(time.Hour).UnixNano()), logCA: "4", logTLS: "5", logBootstrap: "private",
+	}}
+	e, st := testEngine(t, &fakeDialer{session: session}, nil)
+	dev := domain.Device{Name: "test", Address: "unused"}
+	var err error
+	dev.ID, err = st.CreateDevice(ctx, dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := e.CheckDoH(ctx, dev)
+	if err != nil || !session.closed || len(rep.Settings) != 6 || !rep.Settings[5].Warning {
+		t.Fatal("incomplete diagnostics or session left open")
+	}
+	out := fmt.Sprint(rep)
+	for _, v := range []string{"Google", "Disabled", "static DNS", "Includes DNS", "3 using DoH, 1 with verification off, 1 unknown", "Missing trusted CA 4", "Resolver lookup errors Unavailable"} {
+		if !strings.Contains(out, v) {
+			t.Error("missing", v)
+		}
+	}
+	session.replies[globalDoH] = "0:false:2:0"
+	session.replies[forwarderDoH] = "0"
+	session.replies[builtinTrust] = "fetch;www"
+	session.replies[routerTime] = fmt.Sprint(time.Now().UnixNano())
+	rep, err = e.CheckDoH(ctx, dev)
+	if err != nil || !strings.Contains(fmt.Sprint(rep.Settings), "Not configured") || strings.Contains(fmt.Sprint(rep.Settings), "Disabled") || !strings.Contains(fmt.Sprint(rep.Settings), "DNS not listed") || rep.Settings[len(rep.Settings)-1].Warning {
+		t.Error("inactive resolver or clock misclassified")
+	}
+	for _, flag := range []string{"true", "unknown"} {
+		session.replies[globalDoH] = "10:" + flag + ":1:0"
+		session.replies[globalProvider] = "private"
+		delete(session.replies, builtinTrust)
+		rep, err = e.CheckDoH(ctx, dev)
+		if err != nil || strings.Contains(fmt.Sprint(rep), "private") || rep.Settings[1].Warning != (flag == "unknown") {
+			t.Error("bad optional reply handling")
+		}
+	}
+	delete(session.replies, globalDoH)
+	if _, err = e.CheckDoH(ctx, dev); err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatal("unredacted or missing refusal")
+	}
+	hold, release, err := e.claimDeviceForOp(ctx, dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if _, err = e.CheckDoH(short, dev); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatal("busy device not refused")
+	}
+	if _, err = e.CheckDoH(hold, dev); err == nil || strings.Contains(err.Error(), "busy") {
+		t.Fatal("nested claim failed")
+	}
+}
+
+func TestDoHInvalidResponses(t *testing.T) {
+	s := &dohSession{replies: map[string]string{globalDoH: "1:true:1:0", builtinTrust: "private;dns", logCA: "-4", routerTime: "bad"}}
+	rep, err := readDoH(context.Background(), s)
+	if err != nil || !strings.Contains(fmt.Sprint(rep.Settings), "scope unavailable") || strings.Contains(fmt.Sprint(rep), "private") || rep.History[0].Detail != "Unavailable" {
+		t.Fatal("ambiguous scope or malformed counts")
+	}
+	for _, raw := range []string{"bad", "-1:false:1:0", strings.Repeat("x", 4097)} {
+		s.replies[globalDoH] = raw
+		if _, err := readDoH(context.Background(), s); err == nil {
+			t.Fatal("invalid response accepted")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err = readDoH(ctx, s); err == nil {
+		t.Fatal("interrupted read")
+	}
+}
+
+func TestDoHForwarders(t *testing.T) {
+	for _, raw := range []string{"", "private", "1", "65", "2\n1:false", "1\n-1:false", "1\n1:private"} {
+		if detail, warn := dohForwarders(raw); !warn || strings.Contains(detail, "private") {
+			t.Error("bad forwarder reply")
+		}
+	}
+	for _, raw := range []string{"0", "1\n0:false", "1\n2:yes"} {
+		if _, warn := dohForwarders(raw); warn {
+			t.Error("unexpected warning")
+		}
+	}
+}

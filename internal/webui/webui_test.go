@@ -930,6 +930,11 @@ func TestLoginStepFlow(t *testing.T) {
 // account page.
 func userUI(t *testing.T, now time.Time) (http.Handler, *sqlite.Store) {
 	t.Helper()
+	return userUIWithEngine(t, now, nil)
+}
+
+func userUIWithEngine(t *testing.T, now time.Time, configure func(*jobs.Engine)) (http.Handler, *sqlite.Store) {
+	t.Helper()
 	st, err := sqlite.Open(filepath.Join(t.TempDir(), "gonetik.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -942,6 +947,9 @@ func userUI(t *testing.T, now time.Time) (http.Handler, *sqlite.Store) {
 	engine := jobs.New(st, nil, nil, slog.New(slog.DiscardHandler), 1)
 	edition.Current().Configure(engine)
 	engine.Box = box
+	if configure != nil {
+		configure(engine)
+	}
 	h := Handler(Config{
 		Store: st, Engine: engine,
 		Sessions: accountSessions{st: st, box: box, now: func() time.Time { return now }},

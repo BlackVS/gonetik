@@ -62,9 +62,12 @@ type Facts struct {
 	OSVersion string
 	Board     string
 	Serial    string
-	Arch      string
-	Identity  string
-	Uptime    time.Duration
+	// Running RouterBOOT and the firmware bundled with the installed RouterOS.
+	FirmwareCurrent string `json:",omitempty"`
+	FirmwareUpgrade string `json:",omitempty"`
+	Arch            string
+	Identity        string
+	Uptime          time.Duration
 	// Mode is RouterOS's device-mode state, including whether the device has
 	// been FLAGGED as compromised. It is not in any config export — verified
 	// on 7.23.1 and 7.24.2, where `/system/device-mode/export` is empty — so

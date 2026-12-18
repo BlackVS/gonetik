@@ -295,8 +295,14 @@ func upgradeHostPlan(ctx context.Context) (*upgradeHost, error) {
 	return &upgradeHost{installed: installed, identity: identity, health: plan, require2FA: cfg.Auth.Require2FA != "off"}, nil
 }
 
+const upgradeDBPath = "/var/lib/gonetik/gonetik.db"
+
 func upgradeIdle(ctx context.Context) error {
-	db, err := sql.Open("sqlite", "file:/var/lib/gonetik/gonetik.db?mode=ro")
+	return checkUpgradeIdle(ctx, upgradeDBPath)
+}
+
+func checkUpgradeIdle(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
 	if err != nil {
 		return err
 	}
@@ -515,10 +521,16 @@ func (h *upgradeHost) Health(ctx context.Context, c selfupdate.Candidate) error 
 	return nil
 }
 
+const maintenanceLockPath = "/run/lock/gonetik-maintenance.lock"
+
 func upgradeMaintenanceLock(ctx context.Context) (*stateaccess.Guard, error) {
+	return maintenanceLockAt(ctx, maintenanceLockPath)
+}
+
+func maintenanceLockAt(ctx context.Context, path string) (*stateaccess.Guard, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	return stateaccess.LockFile(ctx, "/run/lock/gonetik-maintenance.lock")
+	return stateaccess.LockFile(ctx, path)
 }
 
 func prepareUpgradeDirectory() error {

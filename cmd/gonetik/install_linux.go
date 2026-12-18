@@ -250,7 +250,7 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 	}
 	if p.TLS == "letsencrypt" {
 		fmt.Fprintln(out, "Requesting a public certificate...")
-		if err := issueACME(ctx, p); err != nil {
+		if err := requestInitialCertificate(ctx, p, issueACME); err != nil {
 			return err
 		}
 		defer clear(p.key)
@@ -318,6 +318,9 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 			return err
 		}
 	}
+	if err := installFallbackPolicy(); err != nil {
+		return err
+	}
 	if err := saveRenewal(ctx, p, liveTLS, gid); err != nil {
 		return err
 	}
@@ -353,8 +356,22 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	p.completeIssuance(out)
+	printInstalledHTTPS(out, p)
+	return nil
+}
+
+func requestInitialCertificate(ctx context.Context, p *installPlan, issue func(context.Context, *installPlan) error) error {
+	p.allowFallback = true
+	return issue(ctx, p)
+}
+
+func printInstalledHTTPS(out io.Writer, p *installPlan) {
 	fmt.Fprintf(out, "Installation verified. Open %s/ui/ and sign in as %s to enroll a second factor.\n", p.URL, p.Admin)
-	if p.TLS == "self-signed" {
+	if p.temporary {
+		fmt.Fprintln(out, fallbackWarning)
+	}
+	if p.TLS == "self-signed" || p.temporary {
 		fmt.Fprintf(out, "Certificate SHA-256 (DER): %s\n", p.fingerprint)
 		fmt.Fprintln(out, "To save the public certificate on your computer, verify the SSH host first.")
 		fmt.Fprintln(out, "If SSH root access is already available, run on your computer:")
@@ -362,7 +379,6 @@ func installService(ctx context.Context, p *installPlan, password []byte, out io
 		fmt.Fprintln(out, "Or run gonetik tls export on the host. Check the fingerprint before trusting it. Never copy the private key.")
 	}
 	fmt.Fprintln(out, "Service: systemctl status gonetik | Logs: journalctl -u gonetik\nNext: sign in, set up two-factor authentication and save your recovery codes.")
-	return nil
 }
 
 func installCopyExecutable(target string) error {

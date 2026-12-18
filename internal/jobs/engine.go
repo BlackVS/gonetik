@@ -100,7 +100,8 @@ type Engine struct {
 	Box  *secret.Box
 	// DataDir enables bounded external-copy execution; automatic admission is
 	// intentionally unavailable until the operator workflow is delivered.
-	DataDir string
+	DataDir         string
+	DoHPrivateHosts []string
 
 	// Events, when set, receives state-transition notifications (runs,
 	// campaigns, change plans, device status, snapshots) for live consumers

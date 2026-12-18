@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/BlackVS/gonetik/internal/capability"
+	"github.com/BlackVS/gonetik/internal/edition"
+	"github.com/BlackVS/gonetik/internal/notify"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -213,6 +216,26 @@ func TestSensitiveSnapshotBodyRequiresAdmin(t *testing.T) {
 	read.expect("GET", fmt.Sprintf("/api/v1/snapshots/%d?body=raw", plain), "", http.StatusOK)
 	admin.expect("GET", fmt.Sprintf("/api/v1/snapshots/%d?body=raw", secret), "", http.StatusOK)
 	admin.expect("GET", fmt.Sprintf("/api/v1/diff?old=%d&new=%d", plain, secret), "", http.StatusOK)
+	path := fmt.Sprintf("/api/v1/devices/%d/snapshot-diff", devID)
+	admin.expect("GET", path, "", http.StatusBadRequest)
+	checkPair := func(c restClient, query string, oldID, newID int64) {
+		t.Helper()
+		resp := c.expect("GET", path+query, "", http.StatusOK)
+		var got struct {
+			Old int64 `json:"old_id"`
+			New int64 `json:"new_id"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.Old != oldID || got.New != newID {
+			t.Fatalf("pair %+v, want %d and %d, decode error %v", got, oldID, newID, err)
+		}
+	}
+	latestPlain := seed("/ip pool\nadd name=b\n", false)
+	checkPair(read, "", plain, latestPlain)
+	checkPair(read, fmt.Sprintf("?old=%d", secret), plain, latestPlain)
+	latestSensitive := seed("/ip pool\nadd name=c\n", true)
+	read.expect("GET", path, "", http.StatusForbidden)
+	checkPair(admin, "", secret, latestSensitive)
+	checkPair(admin, fmt.Sprintf("?old=%d&new=%d", plain, secret), plain, secret)
 }
 
 // TestDashboardVersionCrossDiffAndPagination covers the aggregate/read
@@ -483,5 +506,56 @@ func TestEventStreamDeliversEngineEvents(t *testing.T) {
 	var ev events.Event
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(dataLine, "data: ")), &ev); err != nil || ev.SnapshotID != 42 {
 		t.Fatalf("data: %q err=%v", dataLine, err)
+	}
+}
+
+func TestNotificationChannelDiscovery(t *testing.T) {
+	s, st := newTestServer(t)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	const path = "/api/v1/notification-channels"
+	anonymous, err := http.Get(srv.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymous.Body.Close()
+	if anonymous.StatusCode != 401 {
+		t.Fatal(anonymous.StatusCode)
+	}
+	client := restClient{t, srv.URL, mintToken(t, st, []string{"read"})}
+	response := client.expect("GET", path, "", 200)
+	defer response.Body.Close()
+	var list notify.ChannelList
+	if err := json.NewDecoder(response.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	root := edition.Current()
+	if list.Channels == nil {
+		t.Fatal("null list")
+	}
+	for _, id := range []string{"email", "telegram", "webhook", "EMAIL", "absent"} {
+		status := 404
+		if root.Notifications.Has(capability.ID("notify." + id)) {
+			status = 200
+		}
+		resp := client.expect("GET", path+"/"+id, "", status)
+		defer resp.Body.Close()
+		if status == 200 {
+			var one notify.ChannelList
+			if err := json.NewDecoder(resp.Body).Decode(&one); err != nil || len(one.Channels) != 1 || one.Channels[0].ID != id {
+				t.Fatalf("%s: %v", id, err)
+			}
+		} else {
+			var fail map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&fail); err != nil || fail["error"] != "notification channel unavailable" {
+				t.Fatal(fail, err)
+			}
+		}
+	}
+	want, _ := root.Notifications.Channels(nil)
+	a, _ := json.Marshal(list)
+	b, _ := json.Marshal(want)
+	if !bytes.Equal(a, b) {
+		t.Fatal(string(a))
 	}
 }

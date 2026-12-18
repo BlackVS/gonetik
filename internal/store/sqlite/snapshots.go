@@ -67,6 +67,31 @@ func (s *Store) LatestSnapshotMetaForMode(ctx context.Context, deviceID int64, s
 	return id, hash, err
 }
 
+// LatestSnapshotPair anchors the default diff on the latest retained capture.
+// A zero oldID means no pair, even if another mode has a longer history.
+func (s *Store) LatestSnapshotPair(ctx context.Context, deviceID int64) (oldID, newID int64, err error) {
+	newID, _, err = s.LatestSnapshotMeta(ctx, deviceID)
+	if err != nil || newID == 0 {
+		return 0, 0, err
+	}
+	oldID, err = s.PreviousSnapshotID(ctx, newID)
+	return oldID, newID, err
+}
+
+// PreviousSnapshotID returns the preceding retained capture in this device's
+// export mode. Use the stored timestamp and ID even for captures outside the UI page.
+func (s *Store) PreviousSnapshotID(ctx context.Context, id int64) (int64, error) {
+	var previous int64
+	err := s.db.QueryRowContext(ctx, `SELECT p.id FROM config_snapshots c
+ JOIN config_snapshots p ON p.device_id=c.device_id AND p.sensitive=c.sensitive
+ WHERE c.id=? AND (p.taken_at,p.id)<(c.taken_at,c.id)
+ ORDER BY p.taken_at DESC,p.id DESC LIMIT 1`, id).Scan(&previous)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return previous, err
+}
+
 const snapMetaCols = `id, device_id, taken_at, canon_sha256, os_version, changed, reason, COALESCE(job_run_id, 0), sensitive, checked_at, protected`
 
 func scanSnapMeta(row interface{ Scan(...any) error }) (domain.ConfigSnapshot, error) {

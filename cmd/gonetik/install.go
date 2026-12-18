@@ -2,18 +2,12 @@ package main
 
 import (
 	"bufio"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/netip"
 	"net/url"
@@ -24,6 +18,7 @@ import (
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/edition"
+	"github.com/BlackVS/gonetik/deps/gosectls/selfsigned"
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 )
@@ -36,8 +31,14 @@ type installOptions struct {
 	Headless, Confirm, PasswordStdin, DryRun bool
 }
 
+const fallbackWarning = "ACME issuance failed. Temporary self-signed HTTPS. Verify the fingerprint before trusting this certificate. HSTS may block access. The timer retries twice daily."
+
 type installPlan struct {
-	accountJSON []byte
+	currentLeaf                              *x509.Certificate
+	allowFallback, retryTemporary, temporary bool
+	accountJSON                              []byte
+	previousTLS                              string
+	finishOrder                              func() error
 	installOptions
 	host        string
 	cert, key   []byte
@@ -392,29 +393,15 @@ func readInstallPEM(path string) ([]byte, error) {
 }
 
 func installSelfSigned(host string, now time.Time) ([]byte, []byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	// Accept expanded IPv6 URLs while keeping the certificate identity canonical.
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.String()
+	}
+	pair, err := selfsigned.Generate(host, now.AddDate(1, 0, 0).Sub(now))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("cannot create a self-signed certificate for the public hostname: %w", err)
 	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		return nil, nil, err
-	}
-	c := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: host}, NotBefore: now.Add(-5 * time.Minute), NotAfter: now.AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	if ip := net.ParseIP(host); ip != nil {
-		c.IPAddresses = []net.IP{ip}
-	} else {
-		c.DNSNames = []string{host}
-	}
-	der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
-	if err != nil {
-		return nil, nil, err
-	}
-	k, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k}), nil
+	return pair.PrivatePEM()
 }
 
 func printInstallPlan(out io.Writer, p *installPlan) {
@@ -423,6 +410,9 @@ func printInstallPlan(out io.Writer, p *installPlan) {
 		fmt.Fprintln(out, "  Creates the gonetik account and starts gonetik.service at boot.")
 		fmt.Fprintln(out, "  Memory limit 768 MiB, swap limit 128 MiB.")
 	} else {
+		if edition.Current().Name != "community" {
+			fmt.Fprintln(out, "Automatic ACME fallback is enabled for new installations. During an outage, first issuance or expiry may use temporary self-signed HTTPS. HSTS can block access until trust is restored.")
+		}
 		if p.TLS == "letsencrypt" {
 			fmt.Fprintf(out, "Public certificate via %s with automatic renewal. HTTP-01 needs public DNS and port 80. DNS-01 uses a Cloudflare TXT record.\n", p.challenge)
 		}

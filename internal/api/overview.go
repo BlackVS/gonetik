@@ -2,6 +2,7 @@ package api
 
 import (
 	"github.com/BlackVS/gonetik/internal/edition"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -103,4 +104,18 @@ func (s *Server) crossDiff(w http.ResponseWriter, r *http.Request) {
 		"new":  map[string]any{"snapshot_id": newID, "device_id": newDevID, "device": newDev},
 		"diff": diff,
 	})
+}
+
+// notificationChannels describes the binary without accessing stored settings.
+func (s *Server) notificationChannels(w http.ResponseWriter, r *http.Request) {
+	var selector *string
+	if id := chi.URLParam(r, "channel"); id != "" {
+		selector = &id
+	}
+	result, err := edition.Current().Notifications.Channels(selector)
+	if err != nil {
+		s.writeJSON(w, http.StatusNotFound, map[string]string{"error": "notification channel unavailable"})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, result)
 }

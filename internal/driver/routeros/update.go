@@ -149,12 +149,14 @@ func (s *session) fillFirmware(ctx context.Context, info *driver.UpdateInfo) {
 	if err != nil {
 		return // no /system/routerboard menu → CHR/x86
 	}
-	kv := rosparse.ParseKV(out)
-	if !strings.EqualFold(kv["routerboard"], "yes") {
-		return
+	info.FirmwareCurrent, info.FirmwareUpgrade = boardVersions(rosparse.ParseKV(out))
+}
+
+func boardVersions(kv map[string]string) (string, string) {
+	if !strings.EqualFold(kv["routerboard"], "yes") || kv["current-firmware"] == "" {
+		return "", ""
 	}
-	info.FirmwareCurrent = kv["current-firmware"]
-	info.FirmwareUpgrade = kv["upgrade-firmware"]
+	return kv["current-firmware"], kv["upgrade-firmware"]
 }
 
 // FirmwareStatus is strict on hardware so an unreadable result cannot pass

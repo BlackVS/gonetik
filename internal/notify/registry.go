@@ -15,7 +15,9 @@ import (
 // Email also validates its identity fields when disabled. Disabled Telegram and
 // webhook settings are drafts and are not activated. TestSMTP is the only live
 // connection operation in this registration.
+// Describe returns a fresh, value-free projection of compiled descriptors.
 type Factories struct {
+	Describe func() []ChannelSchema
 	Email    func(Settings) (Notifier, error)
 	Telegram func(Settings) (Notifier, error)
 	Webhook  func(Settings) (Notifier, error)
@@ -120,4 +122,45 @@ func (r Registry) TestSMTP(ctx context.Context, c Settings) error {
 func destinationID(channel string, fields ...string) string {
 	body, _ := json.Marshal(fields)
 	return fmt.Sprintf("%s:v1:%x", channel, sha256.Sum256(body))
+}
+
+// ChannelSchema is the public metadata contract. It cannot carry stored values.
+// The edition-specific composition owns the private adapter imports.
+type ChannelSchema struct {
+	ID          string         `json:"id"`
+	Label       string         `json:"label"`
+	Format      string         `json:"format"`
+	CanProbe    bool           `json:"can_probe"`
+	HostManaged bool           `json:"host_managed"`
+	Fields      []ChannelField `json:"fields"`
+}
+
+type ChannelField struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Kind     string   `json:"kind"`
+	Required bool     `json:"required"`
+	Options  []string `json:"options,omitempty"`
+}
+
+type ChannelList struct {
+	Channels []ChannelSchema `json:"channels"`
+}
+
+// Channels returns all registered schemas or one exact match. A nil selector
+// lists channels. An explicit empty or unknown ID is never a wildcard.
+func (r Registry) Channels(id *string) (ChannelList, error) {
+	list := ChannelList{Channels: []ChannelSchema{}}
+	if r.factories.Describe != nil {
+		list.Channels = r.factories.Describe()
+	}
+	if id == nil {
+		return list, nil
+	}
+	for _, ch := range list.Channels {
+		if ch.ID == *id {
+			return ChannelList{Channels: []ChannelSchema{ch}}, nil
+		}
+	}
+	return ChannelList{}, errors.New("notification channel unavailable")
 }

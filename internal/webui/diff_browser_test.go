@@ -102,14 +102,14 @@ func TestBrowserDiffRouterSelection(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ctx, base := browserOpen(t, width, 900, "/ui/diff?syntax=0", func(st *sqlite.Store) {
-				for i, count := range []int{2, 3, 1, 0} {
+				for i, count := range []int{2, 3, 1, 0, 3} {
 					id, err := st.CreateDevice(context.Background(), domain.Device{Name: fmt.Sprintf("router-%d", i+1), Address: fmt.Sprintf("192.0.2.%d", i+1)})
 					if err != nil {
 						t.Fatal(err)
 					}
 					for j := 0; j < count; j++ {
 						text := fmt.Sprintf("/system identity\nset name=router-%d-version-%d\n", i, j)
-						_, err = st.InsertSnapshot(context.Background(), domain.ConfigSnapshot{DeviceID: id, TakenAt: time.Now().Add(time.Duration(j) * time.Minute), SHA256: fmt.Sprint(i, j)}, snapshot.Compress(text), snapshot.Compress(text))
+						_, err = st.InsertSnapshot(context.Background(), domain.ConfigSnapshot{DeviceID: id, TakenAt: time.Now().Add(time.Duration(j) * time.Minute), Sensitive: i == 4 && j == 1, SHA256: fmt.Sprint(i, j)}, snapshot.Compress(text), snapshot.Compress(text))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -136,6 +136,8 @@ func TestBrowserDiffRouterSelection(t *testing.T) {
 				choose("second_device", "1"), expect("3", "1", "6", "2"),
 				choose("second_device", "3"), expect("3", "3", "", "6"),
 				chromedp.Poll(`document.querySelector('#diff-picker-note').textContent.includes('Two snapshots')`, nil),
+				choose("first_device", "5"), expect("5", "5", "7", "9"),
+				chromedp.Poll(`['old-snap','new-snap'].every(id=>document.getElementById(id).selectedOptions[0].textContent.includes('Plain') && document.getElementById(id).options[1].textContent.includes('Sensitive'))`, nil),
 				choose("first_device", "4"), expect("4", "4", "", ""),
 				chromedp.Poll(`document.querySelector('#diff-picker-note').textContent.includes('no configuration snapshots')`, nil),
 				choose("first_device", "2"), expect("2", "2", "4", "5"),

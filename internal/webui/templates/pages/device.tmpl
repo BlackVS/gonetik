@@ -57,10 +57,39 @@
 			<a class="btn" href="/ui/devices/{{$d.ID}}/setup">Provision for Gonetik</a>
 			<form method="post" action="/ui/devices/{{$d.ID}}/backup" hx-post="/ui/devices/{{$d.ID}}/backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create config backup</button></form>
 			<form method="post" action="/ui/devices/{{$d.ID}}/binary-backup" hx-post="/ui/devices/{{$d.ID}}/binary-backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create binary backup</button></form>
-			<form method="post" action="/ui/devices/{{$d.ID}}/check" hx-post="/ui/devices/{{$d.ID}}/check" hx-target="#flash" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Check now</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/check" hx-post="/ui/devices/{{$d.ID}}/check" hx-target="#flash" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Refresh device facts</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="check-doh">Check DoH</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-chain" hx-post="/ui/devices/{{$d.ID}}/doh-chain" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-chain">Verify DoH chain</button></form>
+			{{if hasCapability "configuration.changes"}}
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DoH</button></form>
+			{{end}}
 
 			<form method="post" action="/ui/devices/{{$d.ID}}/remove" hx-post="/ui/devices/{{$d.ID}}/remove" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-danger">Remove</button></form>
 		</div>
+		{{if hasCapability "configuration.changes"}}
+<details class="hint" id="doh-provider">
+<summary>Switch DoH provider</summary>
+<form method="post" action="/ui/devices/{{$d.ID}}/doh-provider" hx-post="/ui/devices/{{$d.ID}}/doh-provider" hx-target="#modal" hx-disabled-elt="find button" autocomplete="off">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<label>New global provider
+<select name="provider" required>
+<option value="">Choose a provider</option>
+<option value="cloudflare">Cloudflare</option>
+<option value="google">Google Public DNS</option>
+<option value="quad9">Quad9 (ARM64 or x86)</option>
+<option value="adguard">AdGuard DNS</option>
+<option value="controld">Control D (unfiltered)</option>
+<option value="nextdns">NextDNS</option>
+<option value="custom">Custom HTTPS URL</option>
+</select></label>
+<label>NextDNS profile ID (NextDNS only) <input type="password" name="profile" maxlength="6" autocomplete="off"></label>
+<label>Custom URL (Custom only) <input type="password" name="endpoint" maxlength="768" placeholder="https://dns.example.org/dns-query" autocomplete="off"></label>
+<p class="muted">Use a lowercase DNS name, HTTPS on port 443 and an ASCII path. Private IPv4 needs the exact hostname in <code>doh_private_hosts</code> on the Gonetik host. Percent escapes are unsupported. RouterOS stores the full URL in its configuration and backups. Do not include passwords or API tokens. Preview checks DNS and TLS before any change.</p>
+<button class="btn">Preview provider change</button>
+</form>
+</details>
+{{end}}
+<div id="doh-result" aria-live="polite"></div>
 		{{end}}
 	</section>
 
@@ -95,7 +124,7 @@
 	<tbody>
 	{{range .Data.Snaps}}
 		<tr>
-			<td><a href="/ui/snapshots/{{.ID}}">{{.ID}}</a>{{if .Changed}} <span class="pill pill-busy">changed</span>{{end}}{{if .Sensitive}} <span class="pill pill-bad" title="contains cleartext secrets">sensitive</span>{{end}}</td>
+			<td><a href="/ui/snapshots/{{.ID}}">{{.ID}}</a>{{if .Changed}} <span class="pill pill-busy" title="Configuration changed since the previous check of this export type">changed</span>{{end}}{{if .Sensitive}} <span class="pill pill-bad" title="contains cleartext secrets">sensitive</span>{{else}} <span class="pill">plain</span>{{end}}</td>
 			<td class="muted">{{fmtTime .TakenAt}}</td>
 			<td class="muted">{{fmtTime .CheckedAt}}</td>
 			<td>{{.OSVersion}}</td>
@@ -157,14 +186,15 @@
 	<button class="btn">Check now</button>
 	<a class="btn" href="{{.Data.Changelog}}" target="_blank" rel="noopener">Changelog ↗</a>
 </form>
+{{with .Data.CheckError}}<p role="alert" class="banner banner-error">Update check failed. Showing saved versions. {{.}}</p>{{end}}
 <p class="muted small" id="update-channel-help">Check now reads updates for the router's configured channel without changing it.</p>
-{{if .Data.CheckedAt.IsZero}}<p class="muted">Check for updates to read the available RouterOS and RouterBOARD versions.</p>{{else}}<p class="muted">Last update check {{fmtTime .Data.CheckedAt}}. Check now refreshes the RouterOS and RouterBOARD versions.</p>{{end}}
+{{if .Data.CheckedAt.IsZero}}<p class="muted">Use Check now to look for RouterOS updates. Firmware comes from saved device facts.</p>{{else}}<p class="muted">Last successful RouterOS update check {{fmtTime .Data.CheckedAt}}. Firmware can also be refreshed with Refresh device facts.</p>{{end}}
 <table class="kv">
 	<tr><td>Installed</td><td>{{$d.OSVersion}}</td></tr>
 	{{with .Data.Status}}
 	{{if not .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td class="muted">Check now to read firmware availability on supported hardware.</td></tr>{{end}}
-	<tr><td>Latest{{if .Channel}} ({{.Channel}}){{end}}</td><td>{{.Latest}} {{if $.Data.OSUpdateAvailable}}<span class="pill pill-busy">available</span>{{else if eq .Installed .Latest}}<span class="pill pill-ok">up to date</span>{{else}}<span class="muted">No verified newer offer. Check now to refresh.</span>{{end}}</td></tr>
-	{{if .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}{{if .FirmwareUpdateAvailable}} → {{.FirmwareUpgrade}} available{{else if eq .FirmwareCurrent .FirmwareUpgrade}} <span class="pill pill-ok">up to date</span>{{end}}</td></tr>{{end}}
+	{{if not $.Data.CheckedAt.IsZero}}<tr><td>Latest{{if .Channel}} ({{.Channel}}){{end}}</td><td>{{.Latest}} {{if $.Data.OSUpdateAvailable}}<span class="pill pill-busy">available</span>{{else if and .Latest (eq .Installed .Latest)}}<span class="pill pill-ok">current at last check</span>{{else}}<span class="muted">No verified newer offer. Check now to refresh.</span>{{end}}</td></tr>{{end}}
+	{{if .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}{{if .FirmwareUpdateAvailable}} → {{.FirmwareUpgrade}} available{{else if eq .FirmwareCurrent .FirmwareUpgrade}} <span class="pill pill-ok">matches bundled firmware</span>{{end}}</td></tr>{{end}}
 	{{end}}
 </table>
 {{with .Data.Status}}
@@ -215,4 +245,29 @@
 				<button class="btn btn-sm btn-warn device-version-action" aria-label="Update RouterBOARD firmware to {{.FirmwareUpgrade}}">Update to {{.FirmwareUpgrade}}</button>
 			</form>{{end}}</td></tr>
 			{{end}}{{end}}
+{{end}}
+
+{{define "doh-error"}}<p class="banner banner-error" role="alert">{{.Data}}</p>{{end}}
+{{define "doh-report"}}
+<h3>DNS over HTTPS</h3>
+<p class="muted">Read from the router at {{fmtTime .Data.CheckedAt}}. No test query was sent. These settings cannot confirm a working TLS connection.</p>
+<table class="kv"><tbody>
+{{range .Data.Settings}}
+<tr><td>{{.Label}}</td><td>{{if .Warning}}<span class="pill pill-busy">Review</span> {{end}}{{.Detail}}</td></tr>
+{{end}}
+</tbody></table>
+<details><summary>Router log history</summary>
+<p class="muted">These counts cover retained DNS messages matching known DoH error text. They can overlap or refer to a previous provider. Zero matches do not rule out failures.</p>
+<table class="kv"><tbody>
+{{range .Data.History}}<tr><td>{{.Label}}</td><td>{{.Detail}}</td></tr>{{end}}
+</tbody></table>
+</details>
+{{end}}
+
+{{define "doh-chain"}}
+<h3>DoH certificate chain</h3>
+<p><strong>{{.Data.Host}}</strong> passed TLS hostname and chain verification from Gonetik. The router may reach a different server.</p>
+<p>Root SHA-256 <code>{{.Data.SHA256}}</code></p>
+<p>{{.Data.Trust}} Router verification is {{if .Data.Enabled}}enabled{{else}}disabled{{end}}.</p>
+<p class="muted">No DNS query was sent. This check cannot confirm that the router trusts its upstream.</p>
 {{end}}

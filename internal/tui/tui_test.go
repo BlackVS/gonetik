@@ -2,12 +2,16 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/BlackVS/gonetik/internal/snapshot"
+	"github.com/BlackVS/gonetik/internal/store/sqlite"
 )
 
 // newTestModel builds a Model without a real store — sufficient for tests
@@ -168,5 +172,44 @@ func TestViewDoesNotPanic(t *testing.T) {
 	for _, v := range []view{viewDevices, viewSnapshots, viewText} {
 		m.view = v
 		_ = m.View()
+	}
+}
+
+func TestSnapshotDiffSelectedMode(t *testing.T) {
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	dev, err := st.CreateDevice(ctx, domain.Device{Name: "r1", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"alpha", "bravo", "charlie", "delta"} {
+		z := snapshot.Compress("/ip pool\nadd name=" + name + "\n")
+		if _, err := st.InsertSnapshot(ctx, domain.ConfigSnapshot{DeviceID: dev, SHA256: "0123456789abcdef", Reason: domain.ReasonManual, Sensitive: i%2 == 1}, z, z); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := st.ListSnapshots(ctx, dev, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The previous plain export is outside this page.
+	m := Model{ctx: ctx, store: st, snaps: rows, snCursor: 1}
+	m.devices = []domain.Device{{Name: "r1"}}
+	m.view = viewSnapshots
+	if view := m.View(); !strings.Contains(view, "Plain") || !strings.Contains(view, "Sensitive") {
+		t.Fatal("missing mode labels")
+	}
+	msg, ok := m.loadDiff()().(textMsg)
+	if !ok || !strings.Contains(msg.body, "alpha") || !strings.Contains(msg.body, "charlie") || strings.Contains(msg.body, "bravo") {
+		t.Error("wrong pair for selected plain snapshot")
+	}
+	m.snCursor = 2
+	msg, ok = m.loadDiff()().(textMsg)
+	if !ok || !strings.Contains(msg.body, "No earlier") || strings.Contains(msg.body, "bravo") {
+		t.Error("first sensitive snapshot should give guidance without a body")
 	}
 }

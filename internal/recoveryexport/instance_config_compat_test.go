@@ -37,3 +37,25 @@ func TestRecoveryConfigurationAcrossInstanceBackupKeys(t *testing.T) {
 		t.Fatalf("a capture from before the keys existed: %+v %v", decoded.InstanceBackup, err)
 	}
 }
+
+func TestRecoveryConfigurationDoHPrivateHosts(t *testing.T) {
+	var cfg config.Config
+	cfg.DoHPrivateHosts = []string{"dns.example.org", "dns.example.net"}
+	raw, err := config.CaptureJSON(cfg)
+	require(t, err)
+	got, err := decodeRecoveryConfiguration(raw)
+	require(t, err)
+	if len(got.DoHPrivateHosts) != 2 || got.DoHPrivateHosts[0] != "dns.example.org" || got.DoHPrivateHosts[1] != "dns.example.net" {
+		t.Fatal("host list changed")
+	}
+	var doc map[string]json.RawMessage
+	require(t, json.Unmarshal(raw, &doc))
+	delete(doc, "doh_private_hosts")
+	old, err := json.Marshal(doc)
+	require(t, err)
+	got, err = decodeRecoveryConfiguration(old)
+	require(t, err)
+	if len(got.DoHPrivateHosts) != 0 {
+		t.Fatal("older capture allowed a private host")
+	}
+}

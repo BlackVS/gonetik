@@ -8,7 +8,7 @@ import (
 )
 
 // Increment when the complete configuration rule set or report semantics change.
-const ConfigCheckRulesVersion = 3
+const ConfigCheckRulesVersion = 4
 
 type ConfigCheck struct {
 	DeviceID, RunID, Revision    int64

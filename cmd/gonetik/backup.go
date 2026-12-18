@@ -54,6 +54,7 @@ func buildEngine(cfg *config.Config, st *sqlite.Store, logger *slog.Logger) (*jo
 	e.Blob = blobStore
 	e.Box = box
 	e.DataDir = cfg.DataDir
+	e.DoHPrivateHosts = cfg.DoHPrivateHosts
 	return e, nil
 }
 
@@ -286,18 +287,18 @@ func snapshotCmd(cfgPath *string) *cobra.Command {
 				if s.Changed {
 					mark = "*"
 				}
-				fmt.Printf("%-6d %s %s %s ros=%s (%s)\n",
+				fmt.Printf("%-6d %s %s %s ros=%s (%s) %s\n",
 					s.ID, mark, s.TakenAt.Local().Format("2006-01-02 15:04:05"),
-					s.SHA256[:12], s.OSVersion, s.Reason)
+					s.SHA256[:12], s.OSVersion, s.Reason, s.ExportMode())
 			}
 			return nil
 		},
 	}
 
-	var oldID, newID int64
+	var oldFlag, newFlag int64
 	diff := &cobra.Command{
 		Use:   "diff <device>",
-		Short: "Diff two snapshots (default: the two most recent)",
+		Short: "Diff two snapshots (default: latest and previous of the same export type)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, st, _, err := open(*cfgPath)
@@ -310,30 +311,30 @@ func snapshotCmd(cfgPath *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			oldID, newID := oldFlag, newFlag
 			if oldID == 0 || newID == 0 {
-				snaps, err := st.ListSnapshots(ctx, dev.ID, 2)
+				oldID, newID, err = st.LatestSnapshotPair(ctx, dev.ID)
 				if err != nil {
 					return err
 				}
-				if len(snaps) < 2 {
-					return fmt.Errorf("%s has %d snapshot(s); need two (or pass --old/--new)", dev.Name, len(snaps))
+				if oldID == 0 {
+					return fmt.Errorf("need two snapshots of the same export type as the latest capture (or pass --old and --new)")
 				}
-				newID, oldID = snaps[0].ID, snaps[1].ID
 			}
 			text, err := diffSnapshots(cmd, st, oldID, newID)
 			if err != nil {
 				return err
 			}
 			if text == "" {
-				fmt.Println("no differences")
+				fmt.Fprintln(cmd.OutOrStdout(), "no differences")
 				return nil
 			}
-			fmt.Print(text)
+			fmt.Fprint(cmd.OutOrStdout(), text)
 			return nil
 		},
 	}
-	diff.Flags().Int64Var(&oldID, "old", 0, "older snapshot id")
-	diff.Flags().Int64Var(&newID, "new", 0, "newer snapshot id")
+	diff.Flags().Int64Var(&oldFlag, "old", 0, "older snapshot id")
+	diff.Flags().Int64Var(&newFlag, "new", 0, "newer snapshot id")
 
 	var exportID int64
 	export := &cobra.Command{

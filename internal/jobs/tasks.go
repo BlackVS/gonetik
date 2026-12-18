@@ -53,11 +53,8 @@ func updateCheckTask(ctx context.Context, e *Engine, run domain.JobRun) (string,
 	// across the fleet, so defaulting to stable here would quietly move every
 	// long-term router onto the stable chain.
 	channel := e.defParams(ctx, run)["channel"]
-	st, err := e.CheckDevice(ctx, dev, channel)
+	st, err := e.CheckAndRecordDevice(ctx, dev, channel)
 	if err != nil {
-		return "", err
-	}
-	if err := e.Store.RecordDeviceUpdateCheck(ctx, dev.ID, st.Installed, st.Latest, st.Channel, st.FirmwareCurrent, st.FirmwareUpgrade, st.Available); err != nil {
 		return "", err
 	}
 	if st.Available && (!dev.UpdateAvailable || dev.LatestVersion != st.Latest) {
@@ -238,6 +235,7 @@ func reasonDetail(changed bool) string {
 func (e *Engine) updateFacts(ctx context.Context, deviceID int64, f driver.Facts) error {
 	if err := e.Store.UpdateDeviceFacts(ctx, deviceID, domain.Device{
 		OSVersion: f.OSVersion, Board: f.Board, Serial: f.Serial, Arch: f.Arch,
+		FirmwareCurrent: f.FirmwareCurrent, FirmwareAvailable: f.FirmwareUpgrade,
 	}); err != nil {
 		return err
 	}

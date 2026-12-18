@@ -91,6 +91,15 @@ func (e *Engine) Compliance(ctx context.Context, target string) (ComplianceRepor
 
 // CheckDevice refreshes a single device's available-update info live.
 func (e *Engine) CheckDevice(ctx context.Context, dev domain.Device, channel string) (UpdateStatus, error) {
+	return e.checkDevice(ctx, dev, channel, false)
+}
+
+// CheckAndRecordDevice saves the result before releasing the device claim.
+func (e *Engine) CheckAndRecordDevice(ctx context.Context, dev domain.Device, channel string) (UpdateStatus, error) {
+	return e.checkDevice(ctx, dev, channel, true)
+}
+
+func (e *Engine) checkDevice(ctx context.Context, dev domain.Device, channel string, record bool) (UpdateStatus, error) {
 	ctx, release, err := e.claimDeviceForOp(ctx, dev.ID)
 	if err != nil {
 		return UpdateStatus{}, err
@@ -109,7 +118,21 @@ func (e *Engine) CheckDevice(ctx context.Context, dev domain.Device, channel str
 	}
 	info, err := up.CheckUpdate(ctx, channel)
 	if err != nil {
+		// The package server may be down while the router is still reachable.
+		// Keep the failed check visible even if local inventory succeeds.
+		if record && ctx.Err() == nil {
+			if facts, readErr := sess.Facts(ctx); readErr == nil && facts.OSVersion != "" {
+				if saveErr := e.updateFacts(ctx, dev.ID, facts); saveErr != nil {
+					return UpdateStatus{}, fmt.Errorf("update check failed (%w), could not save local facts: %w", err, saveErr)
+				}
+			}
+		}
 		return UpdateStatus{}, err
+	}
+	if record {
+		if err := e.Store.RecordDeviceUpdateCheck(ctx, dev.ID, info.Installed, info.Latest, info.Channel, info.FirmwareCurrent, info.FirmwareUpgrade, info.Available); err != nil {
+			return UpdateStatus{}, fmt.Errorf("could not save the update check: %w", err)
+		}
 	}
 	return UpdateStatus{
 		Installed: info.Installed, Latest: info.Latest,

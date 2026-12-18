@@ -37,3 +37,44 @@ func TestCompiledComposition(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationSchemas(t *testing.T) {
+	root := Current()
+	registry := root.Notifications
+	list, err := registry.Channels(nil)
+	if err != nil || list.Channels == nil {
+		t.Fatal(err)
+	}
+	expected := map[string]int{"community": 0, "home": 2, "pro": 3, "full": 3}[root.Name]
+	if len(list.Channels) != expected {
+		t.Fatal(root.Name, list)
+	}
+	for _, ch := range list.Channels {
+		if !registry.Has(capability.ID("notify."+ch.ID)) || ch.HostManaged != (ch.ID == "webhook") || ch.CanProbe != (ch.ID == "email") {
+			t.Fatal(ch)
+		}
+		for _, f := range ch.Fields {
+			if f.ID == "mode" {
+				f.Options[0] = "mutated"
+			}
+		}
+	}
+	for _, id := range []string{"", "Email", " telegram", "webhook ", "missing"} {
+		if _, err := registry.Channels(&id); err == nil {
+			t.Fatal(id)
+		}
+	}
+	if expected == 0 {
+		return
+	}
+	id := "email"
+	one, err := registry.Channels(&id)
+	if err != nil || len(one.Channels) != 1 {
+		t.Fatal(err)
+	}
+	for _, f := range one.Channels[0].Fields {
+		if f.ID == "mode" && f.Options[0] == "mutated" {
+			t.Fatal("shared options")
+		}
+	}
+}

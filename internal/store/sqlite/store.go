@@ -397,8 +397,14 @@ func (s *Store) ListDevices(ctx context.Context) ([]domain.Device, error) {
 func (s *Store) UpdateDeviceFacts(ctx context.Context, id int64, f domain.Device) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE devices SET status = ?, os_version = ?, board = ?, serial = ?, arch = ?,
+		 firmware_current = ?, firmware_available = ?,
+		 latest_version = CASE WHEN os_version = ? THEN latest_version ELSE '' END,
+		 update_available = CASE WHEN os_version = ? THEN update_available ELSE 0 END,
+		 update_channel = CASE WHEN os_version = ? THEN update_channel ELSE '' END,
+		 update_checked_at = CASE WHEN os_version = ? THEN update_checked_at END,
 		 last_seen_at = ?, updated_at = ? WHERE id = ?`,
-		domain.StatusUp, f.OSVersion, f.Board, f.Serial, f.Arch, now(), now(), id)
+		domain.StatusUp, f.OSVersion, f.Board, f.Serial, f.Arch, f.FirmwareCurrent, f.FirmwareAvailable,
+		f.OSVersion, f.OSVersion, f.OSVersion, f.OSVersion, now(), now(), id)
 	return err
 }
 

@@ -380,6 +380,16 @@ var denyActionRE = regexp.MustCompile(`\baction=(drop|reject|tarpit)\b`)
 func DefaultRules() []Rule {
 	return []Rule{
 		{
+			ID: "doh-verification-disabled", Category: CatSecurity, Severity: SevMedium,
+			Description: "Verify the DNS over HTTPS (DoH) server certificate for the global resolver and enabled forwarders.",
+			Check:       checkDoHDisabled,
+		},
+		{
+			ID: "doh-verification-unknown", Category: CatSecurity, Severity: SevLow,
+			Description: "Confirm DoH certificate verification when the export does not establish its state.",
+			Check:       checkDoHUnknown,
+		},
+		{
 			ID: "insecure-service-enabled", Category: CatSecurity, Severity: SevHigh,
 			Description: "cleartext/high-risk management services (telnet, ftp, www, api) must be disabled",
 			Check: func(c *Config) []Finding {

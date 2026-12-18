@@ -4,11 +4,17 @@ Gonetik Community third-party notices
 The following terms cover the dependency closure and bundled assets.
 First-party files are identified in SOURCE-INVENTORY.json and NOTICE.txt.
 
-Dependency inventory
+Paths below identify the original license sources in the build repository.
+The Community source tree downloads public modules through Go.
+
+First-party source snapshots
+github.com/BlackVS/gonetik/deps/gosec2fa v0.5.0
+github.com/BlackVS/gonetik/deps/gosectls v0.2.2
+github.com/BlackVS/gonetik/deps/gotik-core v0.3.4
+
+Public module inventory
 filippo.io/age v1.3.1
 filippo.io/hpke v0.4.0
-github.com/BlackVS/gonetik/deps/gosec2fa v0.5.0
-github.com/BlackVS/gonetik/deps/gotik-core v0.3.4
 github.com/aymanbagabas/go-osc52/v2 v2.0.1
 github.com/aymanbagabas/go-udiff v0.4.1
 github.com/charmbracelet/bubbles v1.0.0

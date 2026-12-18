@@ -62,9 +62,6 @@ func (u *ui) snapshotPage(w http.ResponseWriter, r *http.Request) {
 	dev, _ := u.Store.GetDevice(r.Context(), meta.DeviceID)
 	view := snapshotView{Snap: meta, Device: dev, Text: text, Canonical: canonical}
 
-	// The previous snapshot, for a one-click "what changed since then".
-	if snaps, err := u.Store.ListSnapshots(r.Context(), meta.DeviceID, 200); err == nil {
-		view.PrevID = prevSnapMap(snaps)[meta.ID]
-	}
+	view.PrevID, _ = u.Store.PreviousSnapshotID(r.Context(), meta.ID)
 	u.render(w, r, "snapshot", u.newPage(r, dev.Name+" · snapshot", view))
 }

@@ -9,7 +9,11 @@
 <section id="instance-tls" class="instance-settings instance-backup" aria-labelledby="tls-title">
 <h2 id="tls-title">HTTPS certificate</h2>
 <div class="stack">
-<div><span class="pill pill-ok">In use now</span> <strong>{{.CurrentTLS.Mode}}</strong></div>
+<div><span class="pill {{if .TemporaryTLS}}pill-busy{{else}}pill-ok{{end}}">In use now</span> <strong>{{.CurrentTLS.Mode}}</strong></div>
+{{if .TemporaryTLS}}
+<p role="alert">Let’s Encrypt could not issue a certificate via {{.ManagedTLS}}. Verify the fingerprint on the host before trusting the temporary certificate. HSTS may block browser access.</p>
+<p>The default timer retries between 00:00–01:00 and 12:00–13:00 (host time). Check gonetik-renew.timer on the host for the next attempt.</p>
+{{end}}
 {{$instance := .}}
 {{$methods := .TLSMethods}}
 <fieldset class="tls-methods">
@@ -49,7 +53,8 @@
 {{else}}
 {{if .Active}}<details><summary>{{if $instance.ManagedTLS}}Renew certificate{{else}}Replace certificate{{end}}</summary>{{end}}
 {{if and .Active $instance.ManagedTLS}}
-<p>Gonetik checks twice daily and renews in the last third of the certificate lifetime. To renew early, prepare a new certificate on the host.</p>
+{{if .TemporaryTLS}}<p>To retry trusted issuance now, prepare a renewal on the host.</p>{{else}}<p>Gonetik checks twice daily and renews in the last third of the certificate lifetime. To renew early, prepare a new certificate on the host.</p>{{end}}
+<p>Run <code>gonetik tls fallback status</code> as root to check whether temporary self-signed HTTPS is allowed after expiry. Use <code>gonetik tls fallback enable</code> or <code>gonetik tls fallback disable</code> to change this policy. HSTS may block access to a self-signed certificate.</p>
 <code>gonetik tls renew --web</code>
 {{else if eq .ID "self"}}
 <p>Generate a new self-signed certificate. Trust it on each client.{{if $instance.ManagedTLS}} This stops automatic renewal.{{end}}</p>

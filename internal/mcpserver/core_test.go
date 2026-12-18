@@ -107,6 +107,19 @@ func TestSensitiveSnapshotsAreNotServedOverMCP(t *testing.T) {
 		t.Fatal("diff_snapshots served a show-sensitive snapshot as the OLD side of a diff")
 	}
 
+	if _, _, err := s.diffSnapshots(ctx, nil, DiffArgs{Device: "r1"}); err == nil || !strings.Contains(err.Error(), "same export type") {
+		t.Fatal("expected missing predecessor")
+	}
+	latest := insert("/ip pool\nadd name=b\n", false)
+	_, pair, err := s.diffSnapshots(ctx, nil, DiffArgs{Device: "r1"})
+	if err != nil || pair.OldID != plain || pair.NewID != latest {
+		t.Fatalf("default plain pair %d and %d, error %v", pair.OldID, pair.NewID, err)
+	}
+	insert("/ip pool\nadd name=c\n", true)
+	if _, _, err := s.diffSnapshots(ctx, nil, DiffArgs{Device: "r1"}); err == nil || !strings.Contains(err.Error(), "cleartext secrets") {
+		t.Fatal("default sensitive pair should be refused")
+	}
+
 	// A PLAIN export can still carry a credential — inside a script body. The
 	// recovery watchdog schedules a backup load with its password; if the
 	// disarm after a change fails, the next export captures it with

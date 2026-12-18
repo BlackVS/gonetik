@@ -5,7 +5,7 @@
 <p class="muted">Compare any two snapshots — two points of one router's history, or two different routers.</p>
 <p class="muted">Plain text ignores CRLF/LF line-ending differences; syntax-aware comparison also normalizes export formatting.</p>
 <form method="get" action="/ui/diff" class="diff-pick" hx-sync="closest form:replace">
-	<p class="muted">Choose the first router to select its latest two snapshots, older → newer. You can then change the second router independently.</p>
+	<p class="muted">Choosing the first router pairs its latest snapshot with the previous one of the same type (Plain or Sensitive). You can then change the second router independently.</p>
 	<div class="inline-form">
 		<label>Device
 			<select id="diff-first-device" name="first_device" class="diff-device" aria-label="First device"

@@ -238,3 +238,23 @@ func TestFactsLeavesDeviceModeUnknownWhenItCannotBeRead(t *testing.T) {
 		t.Fatalf("device-mode was never read; it must stay unknown: %+v", f.Mode)
 	}
 }
+
+func TestFactsFirmware(t *testing.T) {
+	for _, tc := range []struct{ out, current, bundled string }{
+		{" routerboard: yes\n current-firmware: 7.25.2\n upgrade-firmware: 7.25.3", "7.25.2", "7.25.3"},
+		{" routerboard: yes\n current-firmware: 7.25.3", "7.25.3", ""},
+		{" routerboard: no\n current-firmware: 7.25.2\n upgrade-firmware: 7.25.3", "", ""},
+		{" routerboard: yes\n upgrade-firmware: 7.25.3", "", ""},
+		{"", "", ""},
+	} {
+		out := map[string]string{"/system/resource/print": syntheticResource}
+		if tc.out != "" {
+			out["/system/routerboard/print"] = tc.out
+		}
+		s := &session{runner: fakeRunner{t, out}}
+		f, err := s.Facts(context.Background())
+		if err != nil || f.FirmwareCurrent != tc.current || f.FirmwareUpgrade != tc.bundled {
+			t.Fatalf("%q: got %q/%q err=%v", tc.out, f.FirmwareCurrent, f.FirmwareUpgrade, err)
+		}
+	}
+}

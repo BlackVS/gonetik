@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"github.com/BlackVS/gonetik/internal/notify"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -156,5 +158,16 @@ func TestEnvOverrides(t *testing.T) {
 	}
 	if cfg.Log.Level != "debug" {
 		t.Fatalf("log.level: %q", cfg.Log.Level)
+	}
+}
+
+func TestDoHPrivateHosts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("doh_private_hosts: [dns.example.org]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || len(cfg.DoHPrivateHosts) != 1 || cfg.DoHPrivateHosts[0] != "dns.example.org" {
+		t.Fatal("private resolver configuration", err)
 	}
 }

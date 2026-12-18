@@ -176,3 +176,11 @@ func (u *ui) populateDeviceManagement(r *http.Request, d *deviceDetail) {}
 func (u *ui) notificationResume(w http.ResponseWriter, r *http.Request) {
 	u.unavailable(w, r, capability.Email)
 }
+
+func (u *ui) deviceDoHRepair(w http.ResponseWriter, r *http.Request) {
+	u.unavailable(w, r, capability.Changes)
+}
+
+func (u *ui) deviceDoHProvider(w http.ResponseWriter, r *http.Request) {
+	u.unavailable(w, r, capability.Changes)
+}

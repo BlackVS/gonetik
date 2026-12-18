@@ -109,8 +109,10 @@ func (u *ui) diffPage(w http.ResponseWriter, r *http.Request) {
 		if len(d.NewSnaps) > 0 {
 			d.NewID = d.NewSnaps[0].ID
 		}
-		if len(d.OldSnaps) > 1 {
-			d.OldID = d.OldSnaps[1].ID
+		if d.OldDevID == d.NewDevID && d.NewID > 0 {
+			d.OldID, _ = u.Store.PreviousSnapshotID(r.Context(), d.NewID)
+		} else if d.OldDevID != d.NewDevID && len(d.OldSnaps) > 0 {
+			d.OldID = d.OldSnaps[0].ID
 		}
 	} else if pick == "second" {
 		if len(d.NewSnaps) > 0 {
@@ -130,7 +132,7 @@ func (u *ui) diffPage(w http.ResponseWriter, r *http.Request) {
 	if len(d.OldSnaps) == 0 || len(d.NewSnaps) == 0 {
 		d.PickerNote = "A selected router has no configuration snapshots. Create a config backup or select another router."
 	} else if d.OldID == 0 || d.NewID == 0 {
-		d.PickerNote = "Two snapshots are needed for a history comparison. Select another router on the right to compare its configuration, or collect another snapshot after the configuration changes."
+		d.PickerNote = "Two snapshots of the same export type are needed for automatic comparison. Choose snapshots manually or wait for another capture of that type."
 	}
 	if pick == "first" || pick == "second" {
 		d.BackDeviceID = 0
@@ -184,6 +186,18 @@ func (u *ui) diffSnapOptions(w http.ResponseWriter, r *http.Request) {
 		u.newPage(r, "", snapOptionsData{Snaps: u.snapOptions(r, devID)}))
 }
 
+func snapshotOption(s domain.ConfigSnapshot) snapOption {
+	mode := "Plain"
+	if s.Sensitive {
+		mode = "Sensitive"
+	}
+	label := fmt.Sprintf("#%d · %s · %s", s.ID, mode, s.TakenAt.Local().Format("2006-01-02 15:04"))
+	if s.Reason != "" {
+		label += " · " + string(s.Reason)
+	}
+	return snapOption{ID: s.ID, Label: label}
+}
+
 func (u *ui) snapOptions(r *http.Request, deviceID int64) []snapOption {
 	if deviceID == 0 {
 		return nil
@@ -191,10 +205,7 @@ func (u *ui) snapOptions(r *http.Request, deviceID int64) []snapOption {
 	snaps, _ := u.Store.ListSnapshots(r.Context(), deviceID, 50)
 	out := make([]snapOption, 0, len(snaps))
 	for _, s := range snaps {
-		out = append(out, snapOption{
-			ID:    s.ID,
-			Label: fmt.Sprintf("#%d · %s · %s", s.ID, s.TakenAt.Local().Format("2006-01-02 15:04"), s.Reason),
-		})
+		out = append(out, snapshotOption(s))
 	}
 	return out
 }
@@ -209,7 +220,7 @@ func (u *ui) includeDiffSelection(r *http.Request, options []snapOption, id int6
 		}
 	}
 	if meta, err := u.Store.GetSnapshotMeta(r.Context(), id); err == nil {
-		options = append(options, snapOption{ID: id, Label: fmt.Sprintf("#%d · %s · %s", id, meta.TakenAt.Local().Format("2006-01-02 15:04"), meta.Reason)})
+		options = append(options, snapshotOption(meta))
 	}
 	return options
 }

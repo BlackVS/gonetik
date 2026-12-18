@@ -98,3 +98,46 @@ func TestUpdateCheckTask(t *testing.T) {
 		t.Fatalf("availability should clear silently: %+v events=%d", dev, len(cap.events))
 	}
 }
+
+type offlineFirmwareSession struct {
+	fakeUpdaterSession
+	facts driver.Facts
+}
+
+func (f *offlineFirmwareSession) Facts(context.Context) (driver.Facts, error) { return f.facts, nil }
+func (f *offlineFirmwareSession) CheckUpdate(context.Context, string) (driver.UpdateInfo, error) {
+	return driver.UpdateInfo{}, context.DeadlineExceeded
+}
+
+func TestUpdateCheckOfflineFirmware(t *testing.T) {
+	fs := &offlineFirmwareSession{facts: driver.Facts{OSVersion: "7.25.3", FirmwareCurrent: "7.25.2", FirmwareUpgrade: "7.25.3"}}
+	dial := &fakeDialer{session: fs}
+	e, st := testEngine(t, dial, &captureNotify{})
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.RecordDeviceUpdateCheck(ctx, id, "7.25.2", "7.25.2", "stable", "7.25.2", "7.25.2", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = updateCheckTask(ctx, e, domain.JobRun{Kind: domain.JobUpdateCheck, DeviceID: id}); err == nil {
+		t.Fatal("package failure reported as success")
+	}
+	d, err := st.GetDevice(ctx, id)
+	if err != nil || d.OSVersion != "7.25.3" || !d.UpdateCheckedAt.IsZero() || d.FirmwareAvailable != "7.25.3" {
+		t.Fatal("did not refresh inventory after failed lookup")
+	}
+	fs.facts.FirmwareCurrent = "7.25.3"
+	if _, err = e.RefreshFacts(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	dial.fails = true
+	if _, err = e.CheckAndRecordDevice(ctx, d, ""); err == nil {
+		t.Fatal("expected dial failure")
+	}
+	d, err = st.GetDevice(ctx, id)
+	if err != nil || d.FirmwareCurrent != "7.25.3" || d.FirmwareAvailable != "7.25.3" {
+		t.Fatal("missing firmware-only change after unreachable check")
+	}
+}

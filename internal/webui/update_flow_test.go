@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/BlackVS/gonetik/internal/driver"
+	"github.com/BlackVS/gonetik/internal/jobs"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -208,6 +210,81 @@ func TestFirmwareOnlyConfirmationAndProgress(t *testing.T) {
 		}
 		if !strings.Contains(body, "Back to device") || strings.Contains(body, "Check and install RouterOS") {
 			t.Fatal(body)
+		}
+	}
+}
+
+func TestFirmwareFactsWithoutPackageCheck(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.UpdateDeviceFacts(ctx, id, domain.Device{OSVersion: "7.25.3", FirmwareCurrent: "7.25.2", FirmwareAvailable: "7.25.3"}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices/1?tab=update", nil))
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "Refresh device facts") || !strings.Contains(body, "7.25.2 → 7.25.3 available") || strings.Contains(body, "<td>Latest") || strings.Contains(body, "up to date") {
+		t.Fatal("missing local firmware or stale package verdict")
+	}
+}
+
+type firmwareCheckSession struct {
+	driver.Session
+	offline bool
+}
+
+func (s *firmwareCheckSession) Dial(context.Context, domain.Device) (driver.Session, error) {
+	return s, nil
+}
+func (s *firmwareCheckSession) Close() error                          { return nil }
+func (s *firmwareCheckSession) DownloadInstall(context.Context) error { panic("unexpected install") }
+func (s *firmwareCheckSession) UpgradeFirmware(context.Context) error {
+	panic("unexpected firmware upgrade")
+}
+func (s *firmwareCheckSession) Facts(context.Context) (driver.Facts, error) {
+	return driver.Facts{OSVersion: "7.25.3", FirmwareCurrent: "7.25.3", FirmwareUpgrade: "7.25.3"}, nil
+}
+func (s *firmwareCheckSession) CheckUpdate(context.Context, string) (driver.UpdateInfo, error) {
+	if s.offline {
+		return driver.UpdateInfo{}, fmt.Errorf("DNS <failure>")
+	}
+	return driver.UpdateInfo{Installed: "7.25.3", Latest: "7.25.4", Available: true, Channel: "stable", FirmwareCurrent: "7.25.3", FirmwareUpgrade: "7.25.3"}, nil
+}
+
+func TestManualFirmwareCheckFallback(t *testing.T) {
+	_, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.RecordDeviceUpdateCheck(ctx, id, "7.25.2", "7.25.2", "stable", "7.25.2", "7.25.2", false); err != nil {
+		t.Fatal(err)
+	}
+	s := &firmwareCheckSession{offline: true}
+	h := chi.NewRouter()
+	h.Mount("/ui", Handler(Config{Store: st, Engine: jobs.New(st, s, nil, slog.New(slog.DiscardHandler), 1), Sessions: fakeSessions{}}))
+	for _, offline := range []bool{true, false} {
+		s.offline = offline
+		r := httptest.NewRequest("POST", "/ui/devices/1/update-check", nil)
+		r.Header.Set("X-CSRF-Token", "csrf-test")
+		r.Header.Set("HX-Request", "true")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if !strings.Contains(body, "device-versions") || !strings.Contains(body, "7.25.3") || strings.Contains(body, "7.25.2") {
+			t.Fatalf("stale versions: %d %s", w.Code, body)
+		}
+		if offline {
+			if w.Code != 502 || w.Header().Get("HX-Retarget") != "#tab-upd" || !strings.Contains(body, "DNS &lt;failure&gt;") || strings.Contains(body, "<td>Latest") {
+				t.Fatal("failed lookup must refresh the tab with a visible error")
+			}
+		} else if w.Code != 200 || !strings.Contains(body, "Update RouterOS to 7.25.4") || strings.Contains(body, "Update check failed") {
+			t.Fatal("missing new package offer")
 		}
 	}
 }

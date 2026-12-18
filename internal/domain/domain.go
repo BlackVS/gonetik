@@ -107,6 +107,14 @@ type ConfigSnapshot struct {
 	Sensitive bool
 }
 
+// ExportMode labels the snapshot history used for comparison.
+func (s ConfigSnapshot) ExportMode() string {
+	if s.Sensitive {
+		return "Sensitive"
+	}
+	return "Plain"
+}
+
 // BinaryBackup is metadata for one pulled .backup file; the blob itself lives
 // encrypted in the blob store under BlobID.
 type BinaryBackup struct {

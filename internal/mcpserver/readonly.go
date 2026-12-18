@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/BlackVS/gonetik/internal/edition"
+	"github.com/BlackVS/gonetik/internal/notify"
 	"strings"
 	"time"
 
@@ -16,7 +17,19 @@ import (
 	"github.com/BlackVS/gonetik/deps/gotik-core/rosclient"
 )
 
+type channelQuery struct {
+	ID *string `json:"id,omitempty" jsonschema:"Exact channel ID. Omit to list all compiled channels."`
+}
+
 func (s *Server) registerReadOnly(srv *mcp.Server) {
+	registry := edition.Current().Notifications
+	if list, _ := registry.Channels(nil); len(list.Channels) > 0 {
+		mcp.AddTool(srv, &mcp.Tool{Name: "gonetik_notification_channels", Description: "Describe compiled notification channels and field types. No settings or credentials are returned."}, func(_ context.Context, _ *mcp.CallToolRequest, q channelQuery) (*mcp.CallToolResult, notify.ChannelList, error) {
+			result, err := registry.Channels(q.ID)
+			return nil, result, err
+		})
+	}
+
 	mcp.AddTool(srv, &mcp.Tool{Name: "gonetik_capabilities", Description: "Show this binary's edition and compiled local capabilities. These do not expire with a subscription."},
 		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, edition.Metadata, error) {
 			return nil, edition.Info(), nil
@@ -34,7 +47,7 @@ func (s *Server) registerReadOnly(srv *mcp.Server) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "gonetik_diff_snapshots",
-		Description: "Show the configuration difference between two snapshots of a device. With no ids, diffs the two most recent. Order-insensitive sections are compared structurally; firewall/queue/routing order is preserved.",
+		Description: "Show the configuration difference between two snapshots of a device. Unless both IDs are given, compares the latest with its predecessor of the same export type. Sensitive exports are refused. Order-insensitive sections are compared structurally; firewall/queue/routing order is preserved.",
 	}, s.diffSnapshots)
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -216,6 +229,7 @@ func (s *Server) listDevices(ctx context.Context, _ *mcp.CallToolRequest, _ stru
 }
 
 type snapInfo struct {
+	Sensitive bool   `json:"sensitive"`
 	ID        int64  `json:"id"`
 	TakenAt   string `json:"taken_at"`
 	CheckedAt string `json:"checked_at" jsonschema:"last successful configuration check in UTC"`
@@ -240,7 +254,8 @@ func (s *Server) listSnapshots(ctx context.Context, _ *mcp.CallToolRequest, args
 	out := make([]snapInfo, len(snaps))
 	for i, sn := range snaps {
 		out[i] = snapInfo{
-			ID: sn.ID, TakenAt: sn.TakenAt.Format("2006-01-02 15:04:05"),
+			Sensitive: sn.Sensitive,
+			ID:        sn.ID, TakenAt: sn.TakenAt.Format("2006-01-02 15:04:05"),
 			CheckedAt: sn.CheckedAt.Format("2006-01-02 15:04:05"),
 			Changed:   sn.Changed, OSVersion: sn.OSVersion, Reason: string(sn.Reason),
 		}
@@ -251,8 +266,8 @@ func (s *Server) listSnapshots(ctx context.Context, _ *mcp.CallToolRequest, args
 // DiffArgs selects a device and optionally two snapshot ids.
 type DiffArgs struct {
 	Device string `json:"device" jsonschema:"device name"`
-	OldID  int64  `json:"old_id,omitempty" jsonschema:"older snapshot id (optional; default second-newest)"`
-	NewID  int64  `json:"new_id,omitempty" jsonschema:"newer snapshot id (optional; default newest)"`
+	OldID  int64  `json:"old_id,omitempty" jsonschema:"older snapshot id (optional; supply both ids)"`
+	NewID  int64  `json:"new_id,omitempty" jsonschema:"newer snapshot id (optional; supply both ids)"`
 }
 
 type diffResult struct {
@@ -268,14 +283,13 @@ func (s *Server) diffSnapshots(ctx context.Context, _ *mcp.CallToolRequest, args
 	}
 	oldID, newID := args.OldID, args.NewID
 	if oldID == 0 || newID == 0 {
-		snaps, err := s.Store.ListSnapshots(ctx, dev.ID, 2)
+		oldID, newID, err = s.Store.LatestSnapshotPair(ctx, dev.ID)
 		if err != nil {
 			return nil, diffResult{}, err
 		}
-		if len(snaps) < 2 {
-			return nil, diffResult{}, fmt.Errorf("device has fewer than two snapshots")
+		if oldID == 0 {
+			return nil, diffResult{}, fmt.Errorf("need two snapshots of the same export type as the latest capture")
 		}
-		newID, oldID = snaps[0].ID, snaps[1].ID
 	}
 	for _, id := range []int64{oldID, newID} {
 		if err := s.refuseSensitive(ctx, id); err != nil {

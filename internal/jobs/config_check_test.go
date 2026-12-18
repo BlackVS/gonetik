@@ -168,3 +168,29 @@ func TestConfigCheckIncompleteStillNotifiesKnownFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestDoHConfigCheckStored(t *testing.T) {
+	e, s := testEngine(t, &fakeDialer{}, nil)
+	ctx := context.Background()
+	id, err := s.CreateDevice(ctx, domain.Device{Name: "router", Address: "unused"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateDeviceFacts(ctx, id, domain.Device{OSVersion: "7.24.2"}); err != nil {
+		t.Fatal(err)
+	}
+	z := snapshot.Compress("/ip dns\nset use-doh-server=https://fixture.invalid/private-token\n")
+	if _, err = s.InsertSnapshot(ctx, domain.ConfigSnapshot{DeviceID: id, SHA256: "fixture", OSVersion: "7.24.2", Reason: domain.ReasonManual, Sensitive: true}, z, z); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.RecordConfigCheck(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.ConfigCheck(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved.Report), "doh-verification-disabled") || strings.Contains(string(saved.Report), "private-token") || strings.Contains(string(saved.Report), "fixture.invalid") {
+		t.Fatal("missing or unredacted saved DoH warning")
+	}
+}

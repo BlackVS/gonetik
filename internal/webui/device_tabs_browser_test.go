@@ -22,6 +22,9 @@ func TestBrowserDeviceTabs(t *testing.T) {
 				if _, err := s.CreateDevice(context.Background(), domain.Device{Name: "fixture", Address: "192.0.2.1"}); err != nil {
 					t.Fatal(err)
 				}
+				if err := s.UpdateDeviceFacts(context.Background(), 1, domain.Device{OSVersion: "7.25.3", FirmwareCurrent: "7.25.3", FirmwareAvailable: "7.25.3"}); err != nil {
+					t.Fatal(err)
+				}
 			})
 			check := func(js string) {
 				t.Helper()
@@ -42,6 +45,7 @@ func TestBrowserDeviceTabs(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
+			check("document.querySelector('#tab-upd').textContent.includes('matches bundled firmware') && document.querySelector('#device-versions').textContent.includes('7.25.3') && document.querySelector('form[action$=\"/check\"] button').textContent==='Refresh device facts'")
 			check(`document.activeElement.id==='tabbtn-upd' && document.querySelector('#tabbtn-upd').getAttribute('aria-selected')==='true' && document.querySelectorAll('.device-data [role=tab][tabindex="0"]').length===1 && !document.querySelector('#tab-upd').classList.contains('hidden') && document.querySelector('#tab-snap').classList.contains('hidden')`)
 			if dir := os.Getenv("GONETIK_SCREENSHOT_DIR"); dir != "" {
 				var png []byte

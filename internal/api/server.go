@@ -151,6 +151,8 @@ func (s *Server) Handler() http.Handler {
 				r.With(s.requireCapability(capability.Changes)).Get("/changes/{id}", s.getChange)
 				r.Get("/dashboard", s.dashboard)
 				r.Get("/version", s.getVersion)
+				r.Get("/notification-channels", s.notificationChannels)
+				r.Get("/notification-channels/{channel}", s.notificationChannels)
 				r.Get("/events", s.eventStream)
 				r.Get("/runs", s.listRuns)
 				r.Get("/jobs", s.listJobDefs)
@@ -440,7 +442,7 @@ func (s *Server) getSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 // snapshotDiff renders the structural diff between two of a device's
-// snapshots; with no ids it diffs the two most recent.
+// snapshots; default to the latest and previous of its export type.
 func (s *Server) snapshotDiff(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r)
 	if !ok {
@@ -471,16 +473,16 @@ func (s *Server) snapshotDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if oldID == 0 || newID == 0 {
-		snaps, err := s.Store.ListSnapshots(r.Context(), id, 2)
+		var err error
+		oldID, newID, err = s.Store.LatestSnapshotPair(r.Context(), id)
 		if err != nil {
 			s.writeErr(w, http.StatusInternalServerError, "storage error")
 			return
 		}
-		if len(snaps) < 2 {
-			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("device has %d snapshot(s); need two (or pass ?old=&new=)", len(snaps)))
+		if oldID == 0 {
+			s.writeErr(w, http.StatusBadRequest, "need two snapshots of the same export type as the latest capture (or pass both old and new)")
 			return
 		}
-		newID, oldID = snaps[0].ID, snaps[1].ID
 	}
 	canonical := func(snapID int64) (string, bool) {
 		meta, err := s.Store.GetSnapshotMeta(r.Context(), snapID)

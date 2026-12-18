@@ -59,3 +59,26 @@ func TestTLSConfirmation(t *testing.T) {
 		t.Fatal("accepted expired request")
 	}
 }
+
+func TestTLSRenewalMarker(t *testing.T) {
+	for _, ch := range []string{"http-01", "dns-01"} {
+		for _, tc := range []struct {
+			mode, marker  string
+			managed, temp bool
+		}{
+			{"Self-signed", "abc " + ch + " temporary", true, true},
+			{"Self-signed", "xyz " + ch + " temporary", false, false},
+			{"Self-signed", "abc " + ch, false, false},
+			{"Supplied", "abc " + ch + " temporary", false, false},
+			{"Supplied", "abc " + ch, true, false},
+		} {
+			d := instanceData{}
+			d.CurrentTLS.SHA256 = "abc"
+			d.CurrentTLS.Mode = tc.mode
+			d.applyRenewalMarker(tc.marker)
+			if (d.ManagedTLS == ch) != tc.managed || d.TemporaryTLS != tc.temp || tc.temp && !strings.Contains(d.CurrentTLS.Mode, "Temporary") {
+				t.Fatal(tc)
+			}
+		}
+	}
+}

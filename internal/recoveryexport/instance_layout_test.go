@@ -95,7 +95,7 @@ func TestInstanceLayoutRelocationAndReplay(t *testing.T) {
 	wantCfg.Notify.Email.Enabled = false
 	wantCfg.Notify.Telegram.Enabled = false
 	wantCfg.Notify.WebhookURL = ""
-	if got != wantCfg || cfg != original {
+	if !reflect.DeepEqual(got, wantCfg) || !reflect.DeepEqual(cfg, original) {
 		t.Fatal("configuration fields changed unexpectedly")
 	}
 	if cfg.Notify.WebhookURL == "" || got.Notify.WebhookURL != "" {
@@ -103,7 +103,7 @@ func TestInstanceLayoutRelocationAndReplay(t *testing.T) {
 	}
 	again, err := p.RebaseConfiguration(got)
 	require(t, err)
-	if again != got {
+	if !reflect.DeepEqual(again, got) {
 		t.Fatal("configuration replay changed values")
 	}
 	report, _ := json.Marshal(p.Report())

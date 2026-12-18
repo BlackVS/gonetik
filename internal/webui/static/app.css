@@ -198,6 +198,7 @@ h3 { font-size: 14px; margin: 16px 0 8px; }
    touch targets grow. Tables scroll inside their .table-wrap containers. */
 @media (max-width: 900px) {
 	.app { display: block; }
+	#ssh-identity-warning button { scroll-margin-top: 64px; }
 	.sidebar { flex-direction: row; flex-wrap: wrap; align-items: center;
 		z-index: 10; padding: 8px 16px; height: auto; overflow-y: visible;
 		border-right: none; border-bottom: 1px solid var(--line); }
@@ -498,6 +499,7 @@ form.htmx-request button::after {
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 dialog { background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 22px; max-width: 90%; max-height: 85vh; overflow-y: auto; }
 dialog.modal { width: min(560px, 90vw); }
+dialog.modal > p, #doh-result code { overflow-wrap: anywhere; }
 dialog::backdrop { background: rgba(0,0,0,.55); }
 details.hint summary { color: var(--muted); cursor: pointer; margin: 8px 0; }
 .linklist { list-style: none; padding: 0; margin: 4px 0; }

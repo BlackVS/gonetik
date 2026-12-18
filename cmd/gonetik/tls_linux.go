@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 
+	"strings"
 	"syscall"
 	"time"
 
@@ -102,6 +103,31 @@ func tlsURL(ctx context.Context, url string) error {
 	return nil
 }
 
+// A nil plan and nil error mean the scheduled check is not due.
+func renewalPlan(o installOptions, old *installPlan, leaf *x509.Certificate, dir string, now time.Time, consent func() (bool, error)) (*installPlan, error) {
+	next := &installPlan{installOptions: o, host: old.host}
+	next.URL, next.Listen = old.URL, old.Listen
+	next.previousTLS = old.fingerprint
+	next.currentLeaf = leaf
+	if e := restoreACME(next, dir); e != nil {
+		return nil, fmt.Errorf("no valid automatic renewal configuration for this host: %w", e)
+	}
+	if next.retryTemporary && leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) != nil {
+		return nil, errors.New("expected a temporary self-signed certificate")
+	}
+	if o.automatic && !next.retryTemporary && leaf.NotAfter.Sub(now) > leaf.NotAfter.Sub(leaf.NotBefore)/3 {
+		return nil, nil
+	}
+	if o.automatic && !now.Before(leaf.NotAfter) {
+		enabled, err := consent()
+		if err != nil {
+			return nil, err
+		}
+		next.allowFallback = enabled
+	}
+	return next, nil
+}
+
 func rotateTLS(cmd *cobra.Command, o installOptions, web bool, rollback string) error {
 	if cmd.Flags().Changed("config") {
 		return errors.New("TLS changes require the standard installed configuration")
@@ -151,13 +177,9 @@ func rotateTLS(cmd *cobra.Command, o installOptions, web bool, rollback string) 
 		if e != nil {
 			return e
 		}
-		next = &installPlan{installOptions: o, host: old.host}
-		next.URL, next.Listen = old.URL, old.Listen
-		if e = restoreACME(next, liveTLS); e != nil {
-			return errors.New("no valid automatic renewal configuration for this host")
-		}
-		if o.automatic && time.Until(leaf.NotAfter) > leaf.NotAfter.Sub(leaf.NotBefore)/3 {
-			return nil
+		next, err = renewalPlan(o, old, leaf, liveTLS, time.Now(), automaticFallback)
+		if err != nil || next == nil {
+			return err
 		}
 	} else if rollback != "" {
 		dir := filepath.Join(tlsHistory, rollback)
@@ -213,6 +235,7 @@ func rotateTLS(cmd *cobra.Command, o installOptions, web bool, rollback string) 
 	}
 	if rollback == "" && next.TLS == "letsencrypt" {
 		fmt.Fprintln(cmd.OutOrStdout(), "Requesting a public certificate via", next.challenge)
+		next.previousTLS = old.fingerprint
 		if err = issueACME(ctx, next); err != nil {
 			return err
 		}
@@ -227,6 +250,9 @@ func rotateTLS(cmd *cobra.Command, o installOptions, web bool, rollback string) 
 		return err
 	}
 	p := selfupdate.TLSPreview{ID: hex.EncodeToString(id), Challenge: next.challenge, Renew: o.renew, Current: old.fingerprint, URL: old.URL, DER: pair.Certificate[0], Until: time.Now().Add(10 * time.Minute)}
+	if next.temporary {
+		p.Challenge = ""
+	}
 	info := p.Info()
 	leaf, err := x509.ParseCertificate(p.DER)
 	if err != nil {
@@ -281,7 +307,24 @@ func rotateTLS(cmd *cobra.Command, o installOptions, web bool, rollback string) 
 	// Once confirmed, finish recovery even when the terminal disconnects.
 	_, finish := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer finish()
-	return activateTLS(out, host, next, p, gid)
+	return next.afterActivation(out, activateTLS(out, host, next, p, gid))
+}
+
+func (p *installPlan) afterActivation(out io.Writer, activationErr error) error {
+	if activationErr != nil {
+		return activationErr
+	}
+	if p.temporary {
+		return errors.New(fallbackWarning)
+	}
+	p.completeIssuance(out)
+	return nil
+}
+
+func (p *installPlan) completeIssuance(out io.Writer) {
+	if p.finishOrder != nil && p.finishOrder() != nil {
+		fmt.Fprintln(out, "HTTPS is active. Inspect the private ACME directory for a retained order.")
+	}
 }
 
 func waitTLS(ctx context.Context, p selfupdate.TLSPreview, gid int) error {
@@ -328,27 +371,73 @@ func waitTLS(ctx context.Context, p selfupdate.TLSPreview, gid int) error {
 	}
 }
 
+func printRollbackHint(out io.Writer, pair tls.Certificate, dir, id string, now time.Time) {
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil || !now.Before(leaf.NotAfter) || now.Before(leaf.NotBefore) {
+		fmt.Fprintln(out, "The previous certificate is outside its validity period. Manual rollback is unavailable.")
+		return
+	}
+	marker, err := os.ReadFile(filepath.Join(dir, "renewal-mode"))
+	if err != nil && !os.IsNotExist(err) {
+		return
+	}
+	if strings.HasSuffix(string(marker), " temporary") {
+		fmt.Fprintln(out, "The temporary profile cannot be reactivated by manual rollback.")
+		return
+	}
+	fmt.Fprintf(out, "After the switch, restore the previous certificate with gonetik tls rollback %s\n", id)
+}
+
 // Exchange both files as one directory. At every point the configured path
 // contains a complete pair, including across an interrupted restart.
+func lockTLSActivation(ctx context.Context, dir, maintenance string) (func(), error) {
+	short, end := context.WithTimeout(ctx, time.Second)
+	defer end()
+	g, err := stateaccess.LockFile(short, filepath.Join(dir, ".upgrade.lock"))
+	if err != nil {
+		return nil, err
+	}
+	guard, err := maintenanceLockAt(ctx, maintenance)
+	if err != nil {
+		g.Close()
+		return nil, err
+	}
+	unlock := func() {
+		guard.Close()
+		g.Close()
+	}
+	op, err := selfupdate.ReadOperation(dir)
+	if !os.IsNotExist(err) && (err != nil || op.Phase != "completed" && op.Phase != "failed_before_replace") {
+		unlock()
+		return nil, errors.New("resolve the pending service upgrade before changing TLS")
+	}
+	return unlock, nil
+}
+
+func renewalSystemctl(ctx context.Context, args ...string) error {
+	_, err := installRun(ctx, nil, "/usr/bin/systemctl", args...)
+	return err
+}
+
+func stopReplacedTimer(ctx context.Context, out io.Writer, next *installPlan, previous string, run func(context.Context, ...string) error) {
+	if next.challenge != "" {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(previous, "renewal.json")); err == nil {
+		if err := run(ctx, "disable", "--now", "gonetik-renew.timer"); err != nil {
+			fmt.Fprintln(out, "Renewal inactive. Check gonetik-renew.timer status.")
+		}
+	}
+}
+
 func activateTLS(out io.Writer, h *upgradeHost, next *installPlan, p selfupdate.TLSPreview, gid int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	short, end := context.WithTimeout(ctx, time.Second)
-	defer end()
-	g, err := stateaccess.LockFile(short, filepath.Join(upgradeStateDir, ".upgrade.lock"))
+	unlock, err := lockTLSActivation(ctx, upgradeStateDir, maintenanceLockPath)
 	if err != nil {
 		return err
 	}
-	defer g.Close()
-	guard, err := upgradeMaintenanceLock(ctx)
-	if err != nil {
-		return err
-	}
-	defer guard.Close()
-	op, err := selfupdate.ReadOperation(upgradeStateDir)
-	if !os.IsNotExist(err) && (err != nil || op.Phase != "completed" && op.Phase != "failed_before_replace") {
-		return errors.New("resolve the pending service upgrade before changing TLS")
-	}
+	defer unlock()
 	if time.Now().After(p.Until) {
 		return errors.New("certificate preview expired")
 	}
@@ -359,7 +448,8 @@ func activateTLS(out io.Writer, h *upgradeHost, next *installPlan, p selfupdate.
 	if fresh.identity != h.identity || fresh.health.URL != p.URL || fresh.health.Listen != next.Listen || fresh.health.fingerprint != p.Current {
 		return errors.New("installation changed since preview")
 	}
-	if _, err = tlsPair(liveTLS); err != nil {
+	currentPair, err := tlsPair(liveTLS)
+	if err != nil {
 		return err
 	}
 	if err = tlsURL(ctx, p.URL); err != nil {
@@ -397,7 +487,7 @@ func activateTLS(out io.Writer, h *upgradeHost, next *installPlan, p selfupdate.
 	if err = syncTLS(path, dir, tlsHistory, "/etc/gonetik"); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "After the switch, restore the previous certificate with gonetik tls rollback %s\n", p.ID)
+	printRollbackHint(out, currentPair, liveTLS, p.ID, time.Now())
 	if time.Now().After(p.Until) {
 		return errors.New("certificate preview expired before activation")
 	}
@@ -428,13 +518,7 @@ func activateTLS(out io.Writer, h *upgradeHost, next *installPlan, p selfupdate.
 		err = installHealth(ctx, next)
 	}
 	if err == nil {
-		if next.challenge == "" {
-			if _, e := os.Stat(filepath.Join(path, "renewal.json")); e == nil {
-				if _, e = installRun(ctx, nil, "/usr/bin/systemctl", "disable", "--now", "gonetik-renew.timer"); e != nil {
-					fmt.Fprintln(out, "Renewal inactive. Check gonetik-renew.timer status.")
-				}
-			}
-		}
+		stopReplacedTimer(ctx, out, next, path, renewalSystemctl)
 		fmt.Fprintf(out, "Verified HTTPS at %s with certificate SHA-256 %s\n", p.URL, next.fingerprint)
 		return nil
 	}

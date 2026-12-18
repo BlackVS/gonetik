@@ -22,7 +22,8 @@ import (
 
 // Config is the full server configuration.
 type Config struct {
-	DataDir string `koanf:"data_dir"`
+	DataDir         string   `koanf:"data_dir"`
+	DoHPrivateHosts []string `koanf:"doh_private_hosts,omitempty"`
 
 	API struct {
 		Listen  string `koanf:"listen"`

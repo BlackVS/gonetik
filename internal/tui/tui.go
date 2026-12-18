@@ -1,5 +1,5 @@
 // Package tui is Gonetik's terminal UI: a device list, per-device snapshot
-// history, a scrollable diff/export viewer, and on-demand config backups.
+// history, a scrollable diff viewer, and on-demand config backups.
 // It reads the store directly (same access model as the CLI); the REST
 // client comes with remote mode later.
 package tui
@@ -127,27 +127,18 @@ func (m *Model) loadSnapshots(deviceID int64) tea.Cmd {
 	}
 }
 
-// loadDiff shows the change the snapshot at cursor introduced (diff against
-// the next-older snapshot); for the oldest, the raw export is shown.
+// loadDiff looks beyond the visible page for the selected mode's previous capture.
 func (m *Model) loadDiff() tea.Cmd {
 	sn := m.snaps[m.snCursor]
-	var older *domain.ConfigSnapshot
-	if m.snCursor+1 < len(m.snaps) {
-		older = &m.snaps[m.snCursor+1]
-	}
 	return func() tea.Msg {
-		if older == nil {
-			rawZ, _, err := m.store.SnapshotBlobs(m.ctx, sn.ID)
-			if err != nil {
-				return errMsg{err}
-			}
-			raw, err := snapshot.Decompress(rawZ)
-			if err != nil {
-				return errMsg{err}
-			}
-			return textMsg{fmt.Sprintf("snapshot %d (baseline export)", sn.ID), raw}
+		olderID, err := m.store.PreviousSnapshotID(m.ctx, sn.ID)
+		if err != nil {
+			return errMsg{err}
 		}
-		_, oldZ, err := m.store.SnapshotBlobs(m.ctx, older.ID)
+		if olderID == 0 {
+			return textMsg{fmt.Sprintf("snapshot %d", sn.ID), fmt.Sprintf("No earlier %s snapshot for this device. There is nothing to compare.", sn.ExportMode())}
+		}
+		_, oldZ, err := m.store.SnapshotBlobs(m.ctx, olderID)
 		if err != nil {
 			return errMsg{err}
 		}
@@ -168,7 +159,7 @@ func (m *Model) loadDiff() tea.Cmd {
 		if diff == "" {
 			diff = "(no differences)"
 		}
-		return textMsg{fmt.Sprintf("snapshot %d vs %d", older.ID, sn.ID), diff}
+		return textMsg{fmt.Sprintf("%s snapshot %d vs %d", sn.ExportMode(), olderID, sn.ID), diff}
 	}
 }
 
@@ -327,8 +318,8 @@ func (m *Model) View() string {
 			if s.Changed {
 				mark = " *"
 			}
-			line := fmt.Sprintf("%s %-6d %s %s ros=%s (%s)",
-				mark, s.ID, s.TakenAt.Local().Format("2006-01-02 15:04:05"),
+			line := fmt.Sprintf("%s %-6d %-9s %s %s ros=%s (%s)",
+				mark, s.ID, s.ExportMode(), s.TakenAt.Local().Format("2006-01-02 15:04:05"),
 				s.SHA256[:12], s.OSVersion, s.Reason)
 			switch {
 			case i == m.snCursor:
@@ -338,7 +329,7 @@ func (m *Model) View() string {
 			}
 			b.WriteString(line + "\n")
 		}
-		b.WriteString(dimStyle.Render("\n enter: diff vs previous  esc: back  q: back"))
+		b.WriteString(dimStyle.Render("\n enter: diff vs previous of same type  esc: back  q: back"))
 	case viewText:
 		b.WriteString(titleStyle.Render(m.textTitle) + "\n")
 		b.WriteString(m.text.View() + "\n")

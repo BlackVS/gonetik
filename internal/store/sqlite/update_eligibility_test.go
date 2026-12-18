@@ -60,8 +60,8 @@ func TestUpdateEligibilityCountsAndPages(t *testing.T) {
 			t.Fatalf("offset=%d page=%+v", offset, page)
 		}
 	}
-	// Ordinary inventory refresh after an out-of-band upgrade does not rewrite
-	// the old offer. Both consumers must nevertheless stop offering it.
+	// Ordinary inventory refresh after an out-of-band upgrade invalidates
+	// the old offer for both consumers.
 	id := want[0]
 	if err = s.UpdateDeviceFacts(ctx, id, domain.Device{OSVersion: "7.25.2"}); err != nil {
 		t.Fatal(err)
@@ -87,4 +87,36 @@ func TestUpdateEligibilityCountsAndPages(t *testing.T) {
 	if err != nil || stats.UpdatesAvailable != len(want) {
 		t.Fatalf("new offer stats=%+v err=%v", stats, err)
 	}
+}
+
+func TestManualUpgradeFacts(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	id, err := s.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RecordDeviceUpdateCheck(ctx, id, "7.25.2", "7.25.4", "stable", "7.25", "7.25.2", true); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(os, fw, target string) domain.Device {
+		t.Helper()
+		if err := s.UpdateDeviceFacts(ctx, id, domain.Device{OSVersion: os, FirmwareCurrent: fw, FirmwareAvailable: target}); err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.GetDevice(ctx, id)
+		if err != nil || d.FirmwareCurrent != fw || d.FirmwareAvailable != target {
+			t.Fatalf("firmware %q/%q, err=%v", d.FirmwareCurrent, d.FirmwareAvailable, err)
+		}
+		return d
+	}
+	d := refresh("7.25.2", "7.25.2", "7.25.2")
+	if d.UpdateCheckedAt.IsZero() || !d.UpdateAvailable || d.LatestVersion != "7.25.4" || d.UpdateChannel != "stable" {
+		t.Fatal("lost same-version package evidence")
+	}
+	d = refresh("7.25.3", "7.25.2", "7.25.3")
+	if !d.UpdateCheckedAt.IsZero() || d.UpdateAvailable || d.LatestVersion != "" || d.UpdateChannel != "" {
+		t.Fatal("stale package evidence survived manual upgrade")
+	}
+	refresh("7.25.3", "", "")
 }

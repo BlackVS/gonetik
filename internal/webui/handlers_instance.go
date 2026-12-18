@@ -16,6 +16,7 @@ import (
 
 type instanceData struct {
 	ManagedTLS                  string
+	TemporaryTLS                bool
 	CurrentTLS                  selfupdate.TLSInfo
 	NextTLS                     selfupdate.TLSPreview
 	Saved                       sqlite.InstanceURL
@@ -180,16 +181,33 @@ func (d instanceData) TLSMethods() []tlsMethod {
 	return result
 }
 
+func (d *instanceData) applyRenewalMarker(marker string) {
+	if d.CurrentTLS.SHA256 == "" {
+		return
+	}
+	for _, ch := range []string{"http-01", "dns-01"} {
+		active := d.CurrentTLS.SHA256 + " " + ch
+		switch marker {
+		case active:
+			if d.CurrentTLS.Mode != "Self-signed" {
+				d.ManagedTLS = ch
+				d.CurrentTLS.Mode = "Let's Encrypt (" + ch + ", automatic renewal configured)"
+			}
+		case active + " temporary":
+			if d.CurrentTLS.Mode == "Self-signed" {
+				d.ManagedTLS = ch
+				d.TemporaryTLS = true
+				d.CurrentTLS.Mode = "Temporary self-signed certificate"
+			}
+		}
+	}
+}
+
 func (u *ui) certificatesPage(w http.ResponseWriter, r *http.Request) {
 	var d instanceData
 	d.CurrentTLS = selfupdate.TLSPreview{DER: u.ServerLeaf}.Info()
 	if b, e := os.ReadFile("/etc/gonetik/tls/renewal-mode"); e == nil {
-		for _, ch := range []string{"http-01", "dns-01"} {
-			if string(b) == d.CurrentTLS.SHA256+" "+ch {
-				d.ManagedTLS = ch
-				d.CurrentTLS.Mode = "Let\x27s Encrypt (" + ch + ", automatic renewal configured)"
-			}
-		}
+		d.applyRenewalMarker(string(b))
 	}
 	d.NextTLS = u.pendingTLS(r)
 	u.render(w, r, "admin", u.newPage(r, "Certificates", adminData{Tab: "certificates", Instance: d}))

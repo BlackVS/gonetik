@@ -148,18 +148,27 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dd.Snaps, _ = u.Store.ListSnapshots(r.Context(), id, 50)
-	dd.SnapPrev = prevSnapMap(dd.Snaps)
+	dd.SnapPrev = u.prevSnapMap(r, dd.Snaps)
 	dd.Backups, _ = u.Store.ListBinaryBackups(r.Context(), id, 50)
 	u.populateDeviceManagement(r, &dd)
 	u.render(w, r, "device", u.newPage(r, dev.Name, dd))
 }
 
-// prevSnapMap pairs each snapshot with the next-older one, so a history diff
-// link knows both sides. Snaps are newest-first.
-func prevSnapMap(snaps []domain.ConfigSnapshot) map[int64]int64 {
-	m := map[int64]int64{}
-	for i := 0; i+1 < len(snaps); i++ {
-		m[snaps[i].ID] = snaps[i+1].ID
+// The page is newest-first for one device. Only the oldest visible row
+// of each export mode can need a predecessor outside this page.
+func (u *ui) prevSnapMap(r *http.Request, snaps []domain.ConfigSnapshot) map[int64]int64 {
+	m := make(map[int64]int64)
+	last := make(map[bool]int64)
+	for _, s := range snaps {
+		if newer := last[s.Sensitive]; newer != 0 {
+			m[newer] = s.ID
+		}
+		last[s.Sensitive] = s.ID
+	}
+	for _, id := range last {
+		if prev, err := u.Store.PreviousSnapshotID(r.Context(), id); err == nil && prev != 0 {
+			m[id] = prev
+		}
 	}
 	return m
 }
@@ -173,7 +182,7 @@ func (u *ui) deviceSnapshotsFragment(w http.ResponseWriter, r *http.Request) {
 	snaps, _ := u.Store.ListSnapshots(r.Context(), id, 50)
 	dev, _ := u.Store.GetDevice(r.Context(), id)
 	u.renderPageBlock(w, "device", "snapshots-table",
-		u.newPage(r, dev.Name, deviceDetail{Device: dev, Snaps: snaps, SnapPrev: prevSnapMap(snaps)}))
+		u.newPage(r, dev.Name, deviceDetail{Device: dev, Snaps: snaps, SnapPrev: u.prevSnapMap(r, snaps)}))
 }
 
 func (u *ui) deviceBinaryBackupsFragment(w http.ResponseWriter, r *http.Request) {
@@ -325,6 +334,54 @@ func (u *ui) deviceEnqueue(w http.ResponseWriter, r *http.Request, kind domain.J
 	u.flash(w, r, fmt.Sprintf("/ui/devices/%d", id), message)
 }
 
+func (u *ui) deviceDoHChain(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) || !u.needEngine(w, r) {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		u.fail(w, r, 400, "Invalid device ID.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	report, err := u.Engine.CheckDoHChain(r.Context(), id)
+	if err != nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("HX-Retarget", "#doh-result")
+		w.WriteHeader(http.StatusBadGateway)
+		u.renderPageBlock(w, "device", "doh-error", u.newPage(r, "DoH", err.Error()))
+		return
+	}
+	u.renderPageBlock(w, "device", "doh-chain", u.newPage(r, "DoH", report))
+}
+
+func (u *ui) deviceDoHCheck(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) || !u.needEngine(w, r) {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		u.fail(w, r, http.StatusBadRequest, "Invalid device ID.")
+		return
+	}
+	dev, err := u.Store.GetDevice(r.Context(), id)
+	if err != nil {
+		u.fail(w, r, http.StatusNotFound, "Device not found.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	report, err := u.Engine.CheckDoH(r.Context(), dev)
+	if err != nil {
+		// Replace a previous successful check rather than leave stale results visible.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("HX-Retarget", "#doh-result")
+		w.WriteHeader(http.StatusBadGateway)
+		u.renderPageBlock(w, "device", "doh-error", u.newPage(r, "DoH", err.Error()))
+		return
+	}
+	u.renderPageBlock(w, "device", "doh-report", u.newPage(r, "DoH", report))
+}
+
 func (u *ui) deviceCheck(w http.ResponseWriter, r *http.Request) {
 	if !u.needEngine(w, r) || !u.needAdmin(w, r) {
 		return
@@ -393,7 +450,7 @@ func (u *ui) deviceTrustHostKey(w http.ResponseWriter, r *http.Request) {
 	if tab := vals.Get("tab"); tab == "update" || tab == "binary" {
 		path += "?tab=" + tab
 	}
-	u.flashRedirect(w, r, path, "Replacement SSH key trusted. Run Check now to verify connectivity; failed operations have not been retried.")
+	u.flashRedirect(w, r, path, "Replacement SSH key trusted. Run Refresh device facts to verify connectivity; failed operations have not been retried.")
 }
 
 func (u *ui) deviceRemove(w http.ResponseWriter, r *http.Request) {

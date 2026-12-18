@@ -5,8 +5,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"math/big"
 	"os"
@@ -18,6 +20,58 @@ import (
 
 func installTestOptions() installOptions {
 	return installOptions{URL: "https://gonetik.example.test", Listen: "127.0.0.1:443", Admin: "admin", TLS: "self-signed"}
+}
+
+func TestInstallSelfSignedIdentity(t *testing.T) {
+	now := time.Now()
+	for _, host := range []string{"Router.Example.test", "localhost", "192.0.2.7", "[::1]", "[2001:0db8:0000::0001]"} {
+		t.Run(host, func(t *testing.T) {
+			o := installTestOptions()
+			o.URL = "https://" + host
+			p, err := prepareInstall(o, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			block, rest := pem.Decode(p.cert)
+			if block == nil || block.Type != "CERTIFICATE" || len(rest) != 0 {
+				t.Fatal("expected a single certificate")
+			}
+			cert, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cert.IsCA || cert.VerifyHostname(strings.Trim(host, "[]")) != nil || cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) != nil {
+				t.Fatal("unexpected self-signed identity")
+			}
+			if len(cert.DNSNames)+len(cert.IPAddresses) != 1 || cert.NotAfter.Before(now.AddDate(1, 0, 0).Add(-time.Second)) || cert.NotAfter.After(time.Now().AddDate(1, 0, 0).Add(time.Minute)) {
+				t.Fatal("unexpected names or validity")
+			}
+			digest := sha256.Sum256(cert.Raw)
+			if p.fingerprint != hex.EncodeToString(digest[:]) {
+				t.Fatal("wrong fingerprint")
+			}
+			key, _ := pem.Decode(p.key)
+			if key == nil || key.Type != "PRIVATE KEY" {
+				t.Fatal("expected PKCS#8")
+			}
+			k, err := x509.ParsePKCS8PrivateKey(key.Bytes)
+			ec, ok := k.(*ecdsa.PrivateKey)
+			if err != nil || !ok || ec.Curve != elliptic.P256() || !ec.PublicKey.Equal(cert.PublicKey) {
+				t.Fatal("wrong key")
+			}
+			second, err := prepareInstall(o, now)
+			if err != nil || second.fingerprint == p.fingerprint || bytes.Equal(second.key, p.key) {
+				t.Fatal("expected fresh key and certificate")
+			}
+		})
+	}
+	for _, host := range []string{"invalid-.example", "a.-invalid", strings.Repeat("a", 64) + ".test", "127.1", "0127.0.0.1", "0x7f.1", "[::ffff:192.0.2.1]", "[fe80::1%25eth0]"} {
+		o := installTestOptions()
+		o.URL = "https://" + host
+		if p, err := prepareInstall(o, now); err == nil || p != nil {
+			t.Errorf("accepted ambiguous host %q", host)
+		}
+	}
 }
 
 func TestInstallCertificateModes(t *testing.T) {

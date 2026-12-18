@@ -331,6 +331,8 @@ func (u *ui) confirmedTyping(w http.ResponseWriter, r *http.Request, kind, summa
 		"session-revoke": "Revoke session", "device-remove": "Remove device",
 		"device-restore": "Restore backup", "job-delete": "Delete scheduled job",
 		"device-trust-hostkey": "Trust replacement key",
+		"device-doh-provider":  "Switch DoH provider",
+		"device-doh":           "Confirm DNS action",
 		"device-update":        "Install update", "change-apply": "Apply change",
 		"device-channel-transition": "Change release channel",
 		"change-rollback":           "Roll back change", "campaign-run": "Run campaign",
@@ -493,6 +495,10 @@ func (u *ui) routes() http.Handler {
 		r.Post("/devices/{id}/snapshots/{backup}/protection", u.snapshotProtection)
 		r.Post("/devices/{id}/binary-backups/{backup}/protection", u.binaryBackupProtection)
 		r.Post("/devices/{id}/check", u.deviceCheck)
+		r.Post("/devices/{id}/doh-check", u.deviceDoHCheck)
+		r.Post("/devices/{id}/doh-chain", u.deviceDoHChain)
+		r.Post("/devices/{id}/doh-repair", u.deviceDoHRepair)
+		r.Post("/devices/{id}/doh-provider", u.deviceDoHProvider)
 		r.Post("/devices/{id}/trust-hostkey", u.deviceTrustHostKey)
 		r.Post("/devices/{id}/remove", u.deviceRemove)
 		r.Post("/devices/{id}/restore", u.deviceRestore)

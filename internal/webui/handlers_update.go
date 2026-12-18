@@ -18,7 +18,8 @@ import (
 type updateTabData struct {
 	RefreshFacts bool
 	Device       domain.Device
-	Status       *jobs.UpdateStatus // nil until "check now" runs
+	Status       *jobs.UpdateStatus
+	CheckError   string
 	Channel      string
 	Channels     []string
 	CheckedAt    time.Time
@@ -28,7 +29,7 @@ type updateTabData struct {
 }
 
 func (d updateTabData) OSUpdateAvailable() bool {
-	if d.Status == nil || !d.Status.Available {
+	if d.CheckedAt.IsZero() || d.Status == nil || !d.Status.Available {
 		return false
 	}
 	return rosver.Newer(d.Device.OSVersion, d.Status.Latest)
@@ -89,7 +90,7 @@ func (u *ui) deviceUpdateFragment(w http.ResponseWriter, r *http.Request) {
 
 func savedUpdateTab(dev domain.Device, channel string) updateTabData {
 	d := updateTabData{Device: dev, CheckedAt: dev.UpdateCheckedAt, Channel: channel, Channels: updateChannels, Changelog: changelogURL(channel)}
-	if !dev.UpdateCheckedAt.IsZero() {
+	if !dev.UpdateCheckedAt.IsZero() || dev.FirmwareCurrent != "" {
 		d.Status = &jobs.UpdateStatus{Installed: dev.OSVersion, Latest: dev.LatestVersion, Available: dev.UpdateAvailable, Channel: dev.UpdateChannel, FirmwareCurrent: dev.FirmwareCurrent, FirmwareUpgrade: dev.FirmwareAvailable}
 	}
 	return d
@@ -116,21 +117,23 @@ func (u *ui) deviceUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusBadRequest, "Check now keeps the current channel. Use Preview channel transition to select another channel.")
 		return
 	}
-	status, err := u.Engine.CheckDevice(r.Context(), dev, channel)
+	_, checkErr := u.Engine.CheckAndRecordDevice(r.Context(), dev, channel)
+	// A failed package lookup can still refresh local versions. Render the
+	// persisted observation in both places, including on a failed HTMX post.
+	dev, err = u.Store.GetDevice(r.Context(), dev.ID)
 	if err != nil {
-		u.fail(w, r, http.StatusBadGateway, err.Error())
+		u.fail(w, r, http.StatusInternalServerError, "Could not load saved device versions.")
 		return
 	}
-	if err := u.Store.RecordDeviceUpdateCheck(r.Context(), dev.ID, status.Installed, status.Latest, status.Channel, status.FirmwareCurrent, status.FirmwareUpgrade, status.Available); err != nil {
-		u.fail(w, r, http.StatusInternalServerError, "Could not save the update check.")
-		return
+	data := savedUpdateTab(dev, channel)
+	data.RefreshFacts = true
+	if checkErr != nil {
+		data.CheckError = checkErr.Error()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("HX-Retarget", "#tab-upd")
+		w.WriteHeader(http.StatusBadGateway)
 	}
-	dev.OSVersion = status.Installed
-	u.renderPageBlock(w, "device", "update-tab", u.newPage(r, dev.Name, updateTabData{
-		RefreshFacts: true,
-		Device:       dev, Status: &status, CheckedAt: time.Now(), Channel: channel, Channels: updateChannels,
-		Changelog: changelogURL(channel),
-	}))
+	u.renderPageBlock(w, "device", "update-tab", u.newPage(r, dev.Name, data))
 }
 
 func (u *ui) deviceUpdate(w http.ResponseWriter, r *http.Request) {
