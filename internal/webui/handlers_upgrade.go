@@ -16,14 +16,32 @@ import (
 
 const communityUpgradeRepository = "https://github.com/BlackVS/gonetik"
 
+func publicCommunitySource(s selfupdate.Status) bool {
+	return s.Kind == "github" && strings.EqualFold(strings.TrimSuffix(s.URL, "/"), communityUpgradeRepository) && !s.HasToken
+}
+
+func webSourceReady(s selfupdate.Status) bool {
+	return s.Configured && !s.Busy && (binaryEdition() == "Community" || !publicCommunitySource(s))
+}
+
+func webPreviewAllowed(s selfupdate.Status) bool {
+	if !webSourceReady(s) || s.Preview == nil {
+		return false
+	}
+	c := s.Preview.Candidate
+	installed := strings.ToLower(binaryEdition())
+	return (c.Release.Edition == "" || c.Release.Edition == installed) && (c.Transition == nil || c.Transition.To == installed)
+}
+
 type upgradePageData struct {
-	Source        string
-	TargetEdition string
-	Notes         []noteBlock
-	Status        selfupdate.Status
-	Unavailable   string
-	Watch         bool
-	Version       string
+	Ready       bool
+	NeedsCustom bool
+	Source      string
+	Notes       []noteBlock
+	Status      selfupdate.Status
+	Unavailable string
+	Watch       bool
+	Version     string
 }
 
 func (u *ui) upgradeData(r *http.Request) upgradePageData {
@@ -31,19 +49,25 @@ func (u *ui) upgradeData(r *http.Request) upgradePageData {
 	defer cancel()
 	status, err := u.UpgradeCall(ctx, http.MethodGet, "/status", nil)
 	source := "custom"
-	if status.URL == "" || (status.Kind == "github" && strings.TrimSuffix(status.URL, "/") == communityUpgradeRepository && !status.HasToken) {
+	if binaryEdition() == "Community" && (status.URL == "" || publicCommunitySource(status)) {
 		source = "community"
 	}
-	data := upgradePageData{Status: status, Version: u.Version, Watch: status.Busy, Source: source}
+	needsCustom := binaryEdition() != "Community" && publicCommunitySource(status)
+	if status.Error == "update download returned HTTP 404 for gonetik-release.json" {
+		status.Error = "The release manifest was not found (HTTP 404). Check the source address, package availability for this edition and repository read access."
+	}
+	if status.Preview != nil && !webPreviewAllowed(status) {
+		if webSourceReady(status) {
+			status.Error = "This package is for a different edition. Choose a release source for the installed edition."
+		}
+		status.Preview = nil
+	}
+	data := upgradePageData{Status: status, Version: u.Version, Watch: status.Busy, Source: source, Ready: err == nil && webSourceReady(status), NeedsCustom: needsCustom}
 	if err != nil {
 		data.Unavailable = err.Error()
 		data.Watch = r.URL.Query().Get("watch") == "1"
 	}
 	if preview := status.Preview; err == nil && preview != nil {
-		data.TargetEdition = preview.Candidate.Release.Edition
-		if tr := preview.Candidate.Transition; tr != nil {
-			data.TargetEdition = tr.To
-		}
 		data.Notes = releaseNotes(preview.Candidate.Release.Notes)
 	}
 	return data
@@ -69,6 +93,10 @@ func (u *ui) upgradeSourceSave(w http.ResponseWriter, r *http.Request) {
 	settings := selfupdate.Settings{Kind: r.FormValue("kind"), URL: r.FormValue("repository"), Token: r.FormValue("token"), ClearToken: r.FormValue("clear_token") == "1", Revision: revision}
 	switch r.FormValue("source") {
 	case "community":
+		if binaryEdition() != "Community" {
+			u.fail(w, r, 400, "Choose a custom source for the installed edition.")
+			return
+		}
 		// A preset must never reuse or forward a custom source's credential.
 		settings = selfupdate.Settings{Kind: "github", URL: communityUpgradeRepository, ClearToken: true, Revision: revision}
 	case "custom", "": // Retain submissions from pages opened before this UI upgrade.
@@ -96,11 +124,23 @@ func (u *ui) upgradeCheck(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, 409, "Updater settings changed or are unavailable; reload before checking.")
 		return
 	}
-	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/check", map[string]any{"target": r.FormValue("target"), "edition": r.FormValue("edition"), "convert_home": r.FormValue("convert_home") == "1"}); err != nil {
+	if !webSourceReady(status) {
+		u.fail(w, r, 409, "Check the updater status and save a compatible source before checking for upgrades.")
+		return
+	}
+	for _, field := range []string{"target", "edition", "convert_home"} {
+		for _, value := range r.Form[field] {
+			if value != "" {
+				u.fail(w, r, 400, "Web upgrades keep the installed edition. Reload the page to check the latest release. Use the CLI for a specific version.")
+				return
+			}
+		}
+	}
+	if _, err = u.UpgradeCall(r.Context(), http.MethodPost, "/check", map[string]any{"target": "", "edition": "", "convert_home": false}); err != nil {
 		u.fail(w, r, 400, err.Error())
 		return
 	}
-	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Checking the saved repository and verifying the release. The service is unchanged.")
+	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Checking the update source and verifying the release. The service is unchanged.")
 }
 
 func (u *ui) upgradeApply(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +148,7 @@ func (u *ui) upgradeApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := u.UpgradeCall(r.Context(), http.MethodGet, "/status", nil)
-	if err != nil || status.Preview == nil || status.Busy {
+	if err != nil || !webPreviewAllowed(status) {
 		u.fail(w, r, 409, "No verified upgrade is ready. Check for updates again.")
 		return
 	}

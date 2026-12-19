@@ -36,6 +36,15 @@ type DoHReport struct {
 	Settings, History []DoHRow
 }
 
+func (r DoHReport) Review() bool {
+	for _, row := range r.Settings {
+		if row.Warning {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckDoH runs on demand. Keep these observations separate from device status
 // and saved config checks. A failed optional command only affects its own row.
 func (e *Engine) CheckDoH(ctx context.Context, dev domain.Device) (DoHReport, error) {
@@ -100,7 +109,7 @@ func readDoH(ctx context.Context, s driver.Session) (DoHReport, error) {
 	case static == 0 && dynamic == 0:
 		add("Bootstrap DNS", "No DNS servers listed. A hostname may need a static DNS entry.", true)
 	default:
-		add("Bootstrap DNS", fmt.Sprintf("%d configured, %d dynamic. Name resolution was not tested.", static, dynamic), false)
+		add("Bootstrap DNS", fmt.Sprintf("%d configured, %d dynamic.", static, dynamic), false)
 	}
 	detail, warn := dohForwarders(read(forwarderDoH))
 	add("Forwarders", detail, warn)
@@ -112,7 +121,7 @@ func readDoH(ctx context.Context, s driver.Session) (DoHReport, error) {
 	case !validDoHScope(scope):
 		add("Built-in CA trust", "DNS scope unavailable", true)
 	case strings.Contains(";"+scope+";", ";dns;") || scope == "all":
-		add("Built-in CA trust", "Includes DNS. Server chain not tested.", false)
+		add("Built-in CA trust", "Includes DNS.", false)
 	default:
 		add("Built-in CA trust", "DNS not listed. Imported certificates may still provide trust.", true)
 	}

@@ -84,6 +84,8 @@ func (r dohRoots) describe(ctx context.Context, t dohTarget, host string, on boo
 	for i, id := range r.alternatives {
 		scope := t.trust(ctx, id)
 		switch scope {
+		case dohBoth:
+			scope = "DNS and Fetch"
 		case dohPresent:
 			scope = "DNS only"
 		case dohShared:
@@ -181,6 +183,7 @@ func (t dohTarget) fixedEndpoint(ctx context.Context) (dohEndpoint, bool, error)
 
 const (
 	dohMissing = "No matching imported root. Built-in trust may still apply."
+	dohBoth    = "Matching imported root trusted for DNS and Fetch."
 	dohPresent = "Matching imported root trusted for DNS only."
 	dohShared  = "Matching imported root already trusted for all services. Its scope will not change."
 	dohReview  = "Existing certificate, ambiguous scope or unavailable inventory. Review on the router."
@@ -194,6 +197,8 @@ func (t dohTarget) trust(ctx context.Context, fp string) string {
 		return dohMissing
 	case "true:all":
 		return dohShared
+	case "true:fetch;dns", "true:dns;fetch", "true:fetch,dns", "true:dns,fetch":
+		return dohBoth
 	case "true:dns":
 		return dohPresent
 	}

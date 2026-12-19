@@ -19,19 +19,12 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
-func TestBrowserGonetikUpgrade(t *testing.T)        { testBrowserUpgrade(t, false) }
-func TestBrowserGonetikHomeConversion(t *testing.T) { testBrowserUpgrade(t, true) }
-
-func testBrowserUpgrade(t *testing.T, conversion bool) {
+func TestBrowserGonetikUpgrade(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			h, fake := upgradeUI(t)
-			fake.status.Preview.Candidate.Release.Edition = "pro"
+			fake.status.Preview.Candidate.Release.Edition = edition.Current().Name
 			fake.status.Preview.Candidate.Release.Notes = "### Added\n- `" + strings.Repeat("x", 500) + "`\n" + strings.Repeat("- A release note\n", 90)
-			if conversion {
-				fake.status.Preview.Candidate.Release.Edition = "home"
-				fake.status.Preview.Candidate.Transition = &selfupdate.Transition{From: "pro", To: "home", Digest: strings.Repeat("a", 64), SuspendedSchedules: []string{"Weekly report", "External backup copies"}, StorageMonitors: 1, PendingWebhook: 3, PendingStorage: 4}
-			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "POST" {
 					t.Logf("POST %s htmx=%q", r.URL.Path, r.Header.Get("HX-Request"))
@@ -64,12 +57,8 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 				t.Fatalf("controls/layout: clean=%v dirty=%v restored=%v overflow=%v", clean, dirty, restored, overflow)
 			}
 			var layout, scroll bool
-			target := "pro"
-			if conversion {
-				target = "home"
-			}
 			if err := chromedp.Run(ctx,
-				chromedp.Evaluate(`!document.querySelector('.upgrade-changelog').open && document.querySelector('select[name=edition]').value==='`+target+`' && (innerWidth<900 || Math.abs(document.querySelector('.upgrade-actions button').getBoundingClientRect().top-document.querySelector('.upgrade-actions a').getBoundingClientRect().top)<3)`, &layout),
+				chromedp.Evaluate(`!document.querySelector('.upgrade-changelog').open && !document.querySelector('.upgrade-saved-action [name=edition],.upgrade-saved-action [name=target]') && (innerWidth<900 || Math.abs(document.querySelector('.upgrade-actions button').getBoundingClientRect().top-document.querySelector('.upgrade-actions a').getBoundingClientRect().top)<3)`, &layout),
 				chromedp.Click(".upgrade-changelog summary", chromedp.ByQuery),
 				chromedp.WaitVisible(".upgrade-notes", chromedp.ByQuery),
 				chromedp.Evaluate(`document.querySelector('.upgrade-notes').scrollIntoView({block:'center',behavior:'instant'})`, nil),
@@ -88,7 +77,7 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 				if err := chromedp.Run(ctx, chromedp.FullScreenshot(&screenshot, 90)); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("upgrade-%d-conversion-%t.png", width, conversion)), screenshot, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("upgrade-%d.png", width)), screenshot, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -101,8 +90,8 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if conversion && (!strings.Contains(confirmationText, "2 Pro schedules") || !strings.Contains(confirmationText, "suspended deliveries are not replayed")) {
-				t.Fatal("conversion confirmation omitted consequences: ", confirmationText)
+			if !strings.Contains(confirmationText, "rollback") {
+				t.Fatal("missing rollback notice")
 			}
 			fake.mu.Lock()
 			calls := fake.applied
@@ -142,38 +131,10 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 	}
 }
 
-func TestBrowserUpgradeEditionSelection(t *testing.T) {
-	h, fake := upgradeUI(t)
-	server := httptest.NewServer(h)
-	defer server.Close()
-	allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
-	defer stop()
-	browser, closeBrowser := chromedp.NewContext(allocator)
-	defer closeBrowser()
-	ctx, cancel := context.WithTimeout(browser, time.Minute)
-	defer cancel()
-	var initial string
-	if err := chromedp.Run(ctx, chromedp.Navigate(server.URL+"/ui/admin?tab=instance"),
-		chromedp.WaitVisible(`select[name=edition]`, chromedp.ByQuery),
-		chromedp.Value(`select[name=edition]`, &initial, chromedp.ByQuery),
-		chromedp.SetValue(`select[name=edition]`, "home", chromedp.ByQuery),
-		chromedp.Click(`input[name=convert_home]`, chromedp.ByQuery),
-		chromedp.Click(`form[action="/ui/admin/upgrade/check"] button`, chromedp.ByQuery),
-		chromedp.WaitVisible(`#flash`, chromedp.ByQuery),
-	); err != nil {
-		t.Fatal(err)
-	}
-	if initial != "" {
-		t.Fatal("default must keep installed edition")
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.checkedEdition != "home" || fake.applied != 0 {
-		t.Fatalf("selection=%q applied=%d", fake.checkedEdition, fake.applied)
-	}
-}
-
 func TestBrowserUpgradeSourcePreset(t *testing.T) {
+	if binaryEdition() != "Community" {
+		t.Skip("Community preset only")
+	}
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			h, fake := upgradeUI(t)
@@ -189,11 +150,19 @@ func TestBrowserUpgradeSourcePreset(t *testing.T) {
 			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=instance"), chromedp.WaitVisible(`#upgrade-settings`, chromedp.ByQuery),
 				chromedp.Evaluate(`!document.querySelector('#upgrade-custom-source').open`, &collapsed),
 				chromedp.Evaluate(`(()=>{let f=document.querySelector('#upgrade-settings');f.elements.source.value='community';f.elements.source.dispatchEvent(new Event('change',{bubbles:true}));})()`, nil),
-				chromedp.Evaluate(`!document.querySelector('#upgrade-source-save').disabled && document.querySelector('.upgrade-saved-action button').disabled && document.querySelector('#upgrade-settings').elements.token.disabled`, &dirty),
+				chromedp.Evaluate(`document.querySelector('#upgrade-custom-source').hidden && !document.querySelector('#upgrade-source-save').disabled && document.querySelector('.upgrade-saved-action button').disabled && document.querySelector('#upgrade-settings').elements.token.disabled`, &dirty),
 				chromedp.Click(`#upgrade-source-save`, chromedp.ByQuery),
 				chromedp.WaitReady(`#upgrade-settings input[name=revision][value="2"]`, chromedp.ByQuery),
 				chromedp.Evaluate(`document.querySelector('#upgrade-settings').elements.source.value==='community' && document.querySelector('#upgrade-source-save').disabled && document.querySelector('#upgrade-settings').elements.repository.disabled`, &clean),
 				chromedp.Evaluate(`document.documentElement.scrollWidth>window.innerWidth`, &overflow),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(`(()=>{const f=document.querySelector('#upgrade-settings');f.elements.source.value='custom';f.elements.source.dispatchEvent(new Event('change',{bubbles:true}));})()`, nil),
+				chromedp.WaitVisible(`#upgrade-custom-source input[name=repository]`, chromedp.ByQuery),
+				chromedp.SendKeys(`#upgrade-custom-source input[name=repository]`, "-test", chromedp.ByQuery),
+				chromedp.Poll(`document.querySelector('#upgrade-settings').elements.repository.value.includes('-test')`, nil, chromedp.WithPollingTimeout(3*time.Second)),
 			); err != nil {
 				t.Fatal(err)
 			}

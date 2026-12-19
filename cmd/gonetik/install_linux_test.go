@@ -22,6 +22,52 @@ import (
 	"github.com/BlackVS/gonetik/internal/selfupdate"
 )
 
+func TestCommunityUpgradeSourceFallback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.json")
+	for _, enabled := range []bool{false, true} {
+		got, err := readUpgradeSource(dir, enabled)
+		want := selfupdate.Settings{}
+		if enabled {
+			want = selfupdate.Settings{Kind: "github", URL: "https://github.com/BlackVS/gonetik"}
+		}
+		if err != nil || got != want {
+			t.Fatalf("missing source: %+v %v", got, err)
+		}
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("read persisted settings")
+		}
+	}
+	if err := os.Symlink("absent", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readUpgradeSource(dir, true); err == nil {
+		t.Fatal("dangling link used public default")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"url":"https://example.org","unexpected":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readUpgradeSource(dir, true); err == nil || got.URL != "" {
+		t.Fatal("invalid settings accepted")
+	}
+	want := selfupdate.Settings{Kind: "gitea", URL: "https://example.org/a/b", Token: "fixture", Revision: 3}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		if got, err := readUpgradeSource(dir, enabled); err != nil || got != want {
+			t.Fatalf("custom source changed: %v", err)
+		}
+	}
+}
+
 func TestInstallFilesRefuseOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")

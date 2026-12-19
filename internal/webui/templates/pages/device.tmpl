@@ -6,7 +6,7 @@
 	<a href="/ui/devices" class="btn">← Devices</a>
 </div>
 
-<div id="ssh-identity-status" hx-get="/ui/devices/{{$d.ID}}{{if .Data.UpdateTab}}?tab=update{{else if .Data.BinaryTab}}?tab=binary{{end}}" hx-select="#ssh-identity-status" hx-target="this" hx-swap="outerHTML" hx-trigger="sse:device.status, sse:lagged">
+<div id="ssh-identity-status" hx-get="/ui/devices/{{$d.ID}}{{if .Data.UpdateTab}}?tab=update{{else if .Data.BinaryTab}}?tab=binary{{else if .Data.DNSTab}}?tab=dns{{end}}" hx-select="#ssh-identity-status" hx-target="this" hx-swap="outerHTML" hx-trigger="sse:device.status, sse:lagged">
 {{with .Data.SSHIdentity}}
 <section class="banner banner-error ssh-identity-warning" id="ssh-identity-warning" aria-labelledby="ssh-identity-title">
 <h2 id="ssh-identity-title">SSH identity changed</h2>
@@ -20,7 +20,7 @@
 {{if $admin}}
 <form method="post" action="/ui/devices/{{$d.ID}}/trust-hostkey" hx-post="/ui/devices/{{$d.ID}}/trust-hostkey" hx-target="#modal" hx-select="unset" hx-swap="innerHTML" hx-disabled-elt="find button">
 <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="candidate" value="{{.Token}}">
-<input type="hidden" name="tab" value="{{if $.Data.UpdateTab}}update{{else if $.Data.BinaryTab}}binary{{end}}">
+<input type="hidden" name="tab" value="{{if $.Data.UpdateTab}}update{{else if $.Data.BinaryTab}}binary{{else if $.Data.DNSTab}}dns{{end}}">
 <button class="btn" type="submit">Review and trust replacement key</button>
 </form>
 {{else}}<p>Ask an administrator to verify the router identity and review this replacement key.</p>{{end}}
@@ -58,15 +58,32 @@
 			<form method="post" action="/ui/devices/{{$d.ID}}/backup" hx-post="/ui/devices/{{$d.ID}}/backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create config backup</button></form>
 			<form method="post" action="/ui/devices/{{$d.ID}}/binary-backup" hx-post="/ui/devices/{{$d.ID}}/binary-backup" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Create binary backup</button></form>
 			<form method="post" action="/ui/devices/{{$d.ID}}/check" hx-post="/ui/devices/{{$d.ID}}/check" hx-target="#flash" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn">Refresh device facts</button></form>
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="check-doh">Check DoH</button></form>
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-chain" hx-post="/ui/devices/{{$d.ID}}/doh-chain" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-chain">Verify DoH chain</button></form>
-			{{if hasCapability "configuration.changes"}}
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DoH</button></form>
-			{{end}}
-
 			<form method="post" action="/ui/devices/{{$d.ID}}/remove" hx-post="/ui/devices/{{$d.ID}}/remove" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-danger">Remove</button></form>
 		</div>
-		{{if hasCapability "configuration.changes"}}
+
+		{{end}}
+	</section>
+
+	<section class="device-data">
+		<div class="tabs" role="tablist" aria-label="Device data">
+			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
+			<button class="tab{{if .Data.BinaryTab}} active{{end}}" id="tabbtn-bin" role="tab" aria-selected="{{.Data.BinaryTab}}"{{if not .Data.BinaryTab}} tabindex="-1"{{end}} aria-controls="tab-bin">Binary backups</button>
+			<button class="tab{{if .Data.UpdateTab}} active{{end}}" id="tabbtn-upd" role="tab" aria-selected="{{.Data.UpdateTab}}" tabindex="{{if .Data.UpdateTab}}0{{else}}-1{{end}}" aria-controls="tab-upd" hx-get="/ui/devices/{{$d.ID}}/update-fragment" hx-target="#tab-upd" hx-swap="innerHTML">Update</button>
+{{if $admin}}<button class="tab{{if .Data.DNSTab}} active{{end}}" id="tabbtn-dns" role="tab" aria-selected="{{.Data.DNSTab}}" tabindex="{{if .Data.DNSTab}}0{{else}}-1{{end}}" aria-controls="tab-dns">DNS</button>{{end}}
+		</div>
+
+		{{if $admin}}
+<div id="tab-dns" class="tabpane{{if not .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-dns">
+<h2>DNS and DNS over HTTPS</h2>
+<p class="muted">Test normal router DNS and check public provider names through the first configured or dynamic DNS server. If DoH is configured, Router Fetch sends a test query for example.com to the configured provider over HTTPS. Settings stay unchanged.</p>
+<div class="btn-row">
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="check-doh">Check DNS</button></form>
+			{{if hasCapability "configuration.changes"}}
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DNS</button></form>
+			{{end}}
+
+</div>
+{{if hasCapability "configuration.changes"}}
 <details class="hint" id="doh-provider">
 <summary>Switch DoH provider</summary>
 <form method="post" action="/ui/devices/{{$d.ID}}/doh-provider" hx-post="/ui/devices/{{$d.ID}}/doh-provider" hx-target="#modal" hx-disabled-elt="find button" autocomplete="off">
@@ -82,25 +99,18 @@
 <option value="nextdns">NextDNS</option>
 <option value="custom">Custom HTTPS URL</option>
 </select></label>
-<label>NextDNS profile ID (NextDNS only) <input type="password" name="profile" maxlength="6" autocomplete="off"></label>
-<label>Custom URL (Custom only) <input type="password" name="endpoint" maxlength="768" placeholder="https://dns.example.org/dns-query" autocomplete="off"></label>
-<p class="muted">Use a lowercase DNS name, HTTPS on port 443 and an ASCII path. Private IPv4 needs the exact hostname in <code>doh_private_hosts</code> on the Gonetik host. Percent escapes are unsupported. RouterOS stores the full URL in its configuration and backups. Do not include passwords or API tokens. Preview checks DNS and TLS before any change.</p>
+<div data-provider-option="nextdns" hidden><label>NextDNS profile ID <input type="password" name="profile" maxlength="6" autocomplete="off" disabled></label></div>
+<div data-provider-option="custom" hidden><label>Custom URL <input type="password" name="endpoint" disabled maxlength="768" placeholder="https://dns.example.org/dns-query" autocomplete="off"></label>
+<p class="muted">Use a lowercase DNS name, HTTPS on port 443 and an ASCII path. Private IPv4 needs the exact hostname in <code>doh_private_hosts</code> on the Gonetik host. Percent escapes are unsupported. RouterOS stores the full URL in its configuration and backups. Do not include passwords or API tokens.</p></div>
+<p class="muted">Preview checks DNS and TLS before any change.</p>
 <button class="btn">Preview provider change</button>
 </form>
 </details>
 {{end}}
 <div id="doh-result" aria-live="polite"></div>
-		{{end}}
-	</section>
-
-	<section class="device-data">
-		<div class="tabs" role="tablist" aria-label="Device data">
-			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
-			<button class="tab{{if .Data.BinaryTab}} active{{end}}" id="tabbtn-bin" role="tab" aria-selected="{{.Data.BinaryTab}}"{{if not .Data.BinaryTab}} tabindex="-1"{{end}} aria-controls="tab-bin">Binary backups</button>
-			<button class="tab{{if .Data.UpdateTab}} active{{end}}" id="tabbtn-upd" role="tab" aria-selected="{{.Data.UpdateTab}}" tabindex="{{if .Data.UpdateTab}}0{{else}}-1{{end}}" aria-controls="tab-upd" hx-get="/ui/devices/{{$d.ID}}/update-fragment" hx-target="#tab-upd" hx-swap="innerHTML">Update</button>
-		</div>
-
-		<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
+</div>
+{{end}}
+<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
 			hx-get="/ui/devices/{{$d.ID}}/snapshots-fragment" hx-trigger="sse:snapshot.created" hx-swap="innerHTML">
 			{{template "snapshots-table" .}}
 		</div>
@@ -249,8 +259,8 @@
 
 {{define "doh-error"}}<p class="banner banner-error" role="alert">{{.Data}}</p>{{end}}
 {{define "doh-report"}}
-<h3>DNS over HTTPS</h3>
-<p class="muted">Read from the router at {{fmtTime .Data.CheckedAt}}. No test query was sent. These settings cannot confirm a working TLS connection.</p>
+<h3>{{if .Data.Review}}Review DNS results{{else}}DNS checks passed{{end}}</h3>
+<p class="muted">Read from the router at {{fmtTime .Data.CheckedAt}}. Fetch tests the endpoint directly. RouterOS DNS can have different CA permissions.</p>
 <table class="kv"><tbody>
 {{range .Data.Settings}}
 <tr><td>{{.Label}}</td><td>{{if .Warning}}<span class="pill pill-busy">Review</span> {{end}}{{.Detail}}</td></tr>

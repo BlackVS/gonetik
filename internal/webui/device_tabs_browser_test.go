@@ -41,6 +41,8 @@ func TestBrowserDeviceTabs(t *testing.T) {
 			if err := chromedp.Run(ctx,
 				chromedp.Focus(`#tabbtn-snap`, chromedp.ByQuery),
 				chromedp.KeyEvent(kb.End),
+				chromedp.Poll(`document.activeElement.id==='tabbtn-dns' && !document.querySelector('#tab-dns').classList.contains('hidden') && location.search.includes('tab=dns')`, nil),
+				chromedp.KeyEvent(kb.ArrowLeft),
 				chromedp.Poll(`document.querySelector('#tab-upd').textContent.includes('Check now')`, nil),
 			); err != nil {
 				t.Fatal(err)

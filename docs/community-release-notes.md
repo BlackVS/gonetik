@@ -1,19 +1,18 @@
-# Gonetik Community v0.18.1
+# Gonetik Community v0.18.2
 
 ### Changed
 
-- **Fresh Community installations** with the project verification key now
-  enable the privileged web updater after HTTPS verification. Setup selects
-  public GitHub releases without a token if no source is configured.
-  To opt out, choose **No** in Advanced or pass `--enable-web=false` in
-  headless mode. An administrator still confirms every upgrade.
-- Existing installations keep their updater settings.
+- Open a router's **DNS** tab and select **Check DNS** to test normal DNS
+  resolution and the configured DoH endpoint separately. The results show
+  provider name resolution for public destinations, certificate trust and
+  a direct HTTPS query from Router Fetch. An ordinary lookup can follow local
+  rules and cannot identify which upstream server answered.
+- Web upgrades stay on the installed edition. Use **Settings → Instance** to
+  check the latest release from the saved source. Custom source fields appear
+  only when selected. Save edits before checking for an upgrade.
 
 ### Fixed
 
-- **Target edition** now shows the verified candidate after an upgrade check.
-  The preview shows edition changes beside the versions and keeps conversion
-  warnings above the actions.
-- **Upgrade** and **Refresh** share a row when space allows. Expand
-  **Changelog** below them to read formatted release notes. Long notes
-  scroll inside the panel.
+- When the local updater is unavailable, the page explains how to enable it
+  and disables upgrade actions. Community uses public GitHub releases without
+  a token when the updater has the project verification key and no saved source.

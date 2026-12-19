@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,23 +29,35 @@ func TestBrowserDoH(t *testing.T) {
 			defer cancel()
 			var text string
 			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 900), chromedp.Navigate(srv.URL+"/ui/devices/1"),
-				chromedp.Click("#check-doh", chromedp.ByQuery), chromedp.WaitVisible("#doh-result h3", chromedp.ByQuery),
+				chromedp.Click("#tabbtn-dns", chromedp.ByQuery), chromedp.WaitVisible("#check-doh", chromedp.ByQuery), chromedp.Click("#check-doh", chromedp.ByQuery), chromedp.WaitVisible("#doh-result h3", chromedp.ByQuery),
+				chromedp.Evaluate(`document.querySelector('#doh-result .kv tbody').insertRow().insertCell().textContent='';document.querySelector('#doh-result .kv tbody tr:last-child').insertCell().textContent='a'.repeat(64);true`, nil),
+				chromedp.Poll(`document.querySelector('#doh-result .kv').getBoundingClientRect().right<=innerWidth+1`, nil),
 				chromedp.Click("#doh-result summary", chromedp.ByQuery),
 				chromedp.Text("#doh-result", &text, chromedp.ByQuery),
+				chromedp.ActionFunc(func(ctx context.Context) error {
+					dir := os.Getenv("GONETIK_DNS_SCREENSHOTS")
+					if dir == "" {
+						return nil
+					}
+					var buf []byte
+					if err := chromedp.FullScreenshot(&buf, 100).Do(ctx); err != nil {
+						return err
+					}
+					return os.WriteFile(filepath.Join(dir, fmt.Sprintf("dns-%d.png", width)), buf, 0600)
+				}),
 				chromedp.Poll(`document.querySelector('#doh-result').getBoundingClientRect().right<=innerWidth+1 && !document.querySelector('#check-doh').disabled`, nil),
 				chromedp.Click("#check-doh", chromedp.ByQuery), chromedp.WaitVisible("#doh-result [role=alert]", chromedp.ByQuery),
 				chromedp.Poll(`!document.querySelector('#doh-result h3') && !document.querySelector('#doh-result').textContent.includes('private')`, nil)); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(text, "Cloudflare") || !strings.Contains(text, "Disabled") || !strings.Contains(text, "Missing trusted CA") {
+			if !strings.Contains(text, "Router DNS") || !strings.Contains(text, "Router Fetch") || !strings.Contains(text, "Cloudflare") || !strings.Contains(text, "Disabled") || !strings.Contains(text, "Missing trusted CA") {
 				t.Fatal("missing DoH details")
 			}
 			var repair, provider bool
 			if err := chromedp.Run(ctx,
 				chromedp.Evaluate(`!!document.querySelector('#doh-provider')`, &provider),
 				chromedp.Evaluate(`!!document.querySelector('#doh-repair')`, &repair),
-				chromedp.Click("#doh-chain", chromedp.ByQuery),
-				chromedp.Poll(`document.querySelector('#doh-result').textContent.includes('SSH identity') && !document.querySelector('#doh-chain').disabled`, nil)); err != nil {
+				chromedp.Poll(`!document.querySelector('#doh-chain') && location.search.includes('tab=dns')`, nil)); err != nil {
 				t.Fatal(err)
 			}
 			if provider != repair || repair != hasCapability("configuration.changes") {
@@ -52,7 +66,22 @@ func TestBrowserDoH(t *testing.T) {
 			if provider {
 				if err := chromedp.Run(ctx,
 					chromedp.Click("#doh-provider summary", chromedp.ByQuery),
-					chromedp.SetValue("#doh-provider select", "custom", chromedp.ByQuery),
+					chromedp.Evaluate(`(() => {
+    const form = document.querySelector('#doh-provider form');
+    const select = form.elements.provider;
+    for (const value of ['', 'nextdns', 'custom', 'cloudflare', 'google', 'quad9', 'adguard', 'controld', 'nextdns', '', 'custom']) {
+        if (value || select.value) {
+            select.value = value;
+            select.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+        for (const [name, option] of [['profile','nextdns'], ['endpoint','custom']]) {
+            const input = form.elements[name], active = option === value;
+            if (input.disabled === active || input.required !== active ||
+                Boolean(input.getClientRects().length) !== active || new FormData(form).has(name) !== active)
+                throw new Error('Wrong provider field state for ' + value + ' / ' + name);
+        }
+    }
+})()`, nil),
 					chromedp.SendKeys("#doh-provider input[name=endpoint]", "https://example.org/private-token", chromedp.ByQuery),
 					chromedp.Poll(`document.querySelector('#doh-provider input[name=endpoint]').getBoundingClientRect().right<=innerWidth+1`, nil),
 					chromedp.Click("#doh-provider button", chromedp.ByQuery),

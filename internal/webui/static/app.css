@@ -397,6 +397,10 @@ legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
 .facts .kv .device-version-action { width: 100%; min-height: 24px; padding: 1px 8px; line-height: 18px; white-space: nowrap; }
 .device-data { margin-top: 28px; }
 .device-data .tabs { flex-wrap: wrap; }
+#doh-result td:last-child { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+    .device-data .tabs .tab { padding-inline: 7px; }
+}
 
 /* Type-to-confirm field in the destructive confirm dialog. */
 .confirm-type { display: block; margin: 16px 0 4px; font-size: 13px; color: var(--muted); }
@@ -613,6 +617,8 @@ pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none
 .instance-settings dd { overflow-wrap: anywhere; }
 #instance-upgrade-status > p,
 #instance-upgrade-status > .stack > p { margin-block: 2px; }
+#gonetik-upgrade .btn:disabled { opacity: .45; cursor: not-allowed; }
+#upgrade-custom-source[hidden] { display: none; }
 .upgrade-actions { margin-block: 6px; }
 .upgrade-changelog summary { cursor: pointer; color: var(--accent); }
 .upgrade-notes {

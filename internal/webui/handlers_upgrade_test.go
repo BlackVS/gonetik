@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +15,12 @@ import (
 )
 
 type fakeUpgrader struct {
-	mu             sync.Mutex
-	status         selfupdate.Status
-	applied        int
-	checkedEdition string
-	failReads      int
-	savedSettings  selfupdate.Settings
+	mu            sync.Mutex
+	status        selfupdate.Status
+	applied       int
+	checks        int
+	failReads     int
+	savedSettings selfupdate.Settings
 }
 
 func (f *fakeUpgrader) call(_ context.Context, method, path string, input any) (selfupdate.Status, error) {
@@ -42,7 +41,7 @@ func (f *fakeUpgrader) call(_ context.Context, method, path string, input any) (
 			f.status.HasToken = settings.Token != ""
 			f.status.Preview = nil
 		case "/check":
-			f.checkedEdition, _ = input.(map[string]any)["edition"].(string)
+			f.checks++
 			f.status.Phase = "ready"
 			f.status.Preview = &selfupdate.Preview{ID: "verified-preview", Installed: "v0.8.1", Candidate: selfupdate.Candidate{Release: selfupdate.Manifest{Version: "v0.9.0", Notes: "Signed release notes"}}}
 		case "/apply":
@@ -157,53 +156,84 @@ func TestUpgradeStatusAndSourceNeverRenderSecret(t *testing.T) {
 	}
 }
 
-func TestUpgradeHomeConversionDisclosesSuspension(t *testing.T) {
-	h, fake := upgradeUI(t)
-	fake.status.Preview.Installed = "v0.16.0"
-	fake.status.Preview.Candidate.Release.Version = "v0.16.0"
-	fake.status.Preview.Candidate.Release.Edition = "home"
-	fake.status.Preview.Candidate.Transition = &selfupdate.Transition{From: "pro", To: "home", Digest: "fixture", SuspendedSchedules: []string{"Weekly report", "Remote copies"}, StorageMonitors: 1, PendingWebhook: 3, PendingStorage: 4}
-	response := postAction(h, "/ui/admin/upgrade/apply", url.Values{"csrf": {"csrf-test"}, "preview": {"verified-preview"}})
-	for _, want := range []string{"pro v0.16.0 to home v0.16.0", "2 Pro schedules", "1 storage checks", "3 pending webhook deliveries", "4 pending storage alerts", "suspended deliveries are not replayed"} {
-		if !strings.Contains(response.Body.String(), want) {
-			t.Fatalf("missing %q: %s", want, response.Body.String())
-		}
-	}
-	if fake.applied != 0 {
-		t.Fatal("conversion ran without confirmation")
-	}
-	confirmed := confirmAction(t, h, "/ui/admin/upgrade/apply", response)
-	if confirmed.Code != 303 || fake.applied != 1 {
-		t.Fatalf("confirmation failed: %d", confirmed.Code)
-	}
-}
-
-func TestUpgradeConversionOptInIsExplicit(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
-			_, store := testUI(t)
-			checked := false
-			u := newUI(Config{Store: store, Sessions: fakeSessions{}, UpgradeCall: func(_ context.Context, method, path string, input any) (selfupdate.Status, error) {
-				if path == "/check" {
-					checked = true
-					values := input.(map[string]any)
-					if values["convert_home"] != enabled || values["target"] != "v0.16.0" || values["edition"] != "home" {
-						t.Fatal(values)
-					}
-				}
-				return selfupdate.Status{Revision: 1}, nil
-			}})
-			router := chi.NewRouter()
-			router.Mount("/ui", u.routes())
-			values := url.Values{"csrf": {"csrf-test"}, "revision": {"1"}, "target": {"v0.16.0"}, "edition": {"home"}}
-			if enabled {
-				values.Set("convert_home", "1")
+func TestUpgradeReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		busy, missing, offline bool
+	}{
+		{"busy", true, false, false}, {"missing", false, true, false}, {"offline", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, f := upgradeUI(t)
+			f.status.Busy = tc.busy
+			f.status.Configured = !tc.missing
+			if tc.offline {
+				f.failReads = 3
 			}
-			response := postAction(router, "/ui/admin/upgrade/check", values)
-			if response.Code != 303 || !checked {
-				t.Fatalf("check not submitted: %d %s", response.Code, response.Body.String())
+			page := httptest.NewRecorder()
+			h.ServeHTTP(page, httptest.NewRequest("GET", "/ui/admin?tab=instance", nil))
+			html := page.Body.String()
+			if !strings.Contains(html, "disabled>Check for upgrade") || strings.Contains(html, "Upgrade Gonetik to") {
+				t.Fatal("actions not locked")
+			}
+			if tc.offline && !strings.Contains(html, "gonetik upgrade enable-web") {
+				t.Fatal("missing setup guidance")
+			}
+			if tc.missing && !strings.Contains(html, "before checking for upgrades") {
+				t.Fatal("missing source guidance")
+			}
+			for _, op := range []string{"check", "apply"} {
+				resp := postAction(h, "/ui/admin/upgrade/"+op, url.Values{"csrf": {"csrf-test"}, "revision": {"1"}, "preview": {"verified-preview"}})
+				if resp.Code != 409 {
+					t.Fatal(op, resp.Code)
+				}
+			}
+			if f.checks != 0 || f.applied != 0 {
+				t.Fatal("unavailable action dispatched")
 			}
 		})
+	}
+}
+func TestUpgradeInstalledEditionOnly(t *testing.T) {
+	h, f := upgradeUI(t)
+	for _, key := range []string{"target", "edition", "convert_home"} {
+		for _, value := range []string{"home", "pro", "1", "v0.9.1", "arbitrary"} {
+			result := postAction(h, "/ui/admin/upgrade/check", url.Values{"csrf": {"csrf-test"}, "revision": {"1"}, key: {"", value}})
+			if result.Code != 400 || f.checks != 0 {
+				t.Fatal(key, value, result.Code)
+			}
+		}
+	}
+	f.status.Preview.Candidate.Release.Edition = "different"
+	result := postAction(h, "/ui/admin/upgrade/apply", url.Values{"csrf": {"csrf-test"}, "preview": {"verified-preview"}})
+	if result.Code != 409 || f.applied != 0 {
+		t.Fatal("incompatible preview accepted")
+	}
+	f.status.Preview = nil
+	f.status.Error = "update download returned HTTP 404 for gonetik-release.json"
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest("GET", "/ui/admin?tab=instance", nil))
+	html := page.Body.String()
+	if !strings.Contains(html, "repository read access") || strings.Contains(html, "gonetik-release.json") {
+		t.Fatal("missing download guidance")
+	}
+	for _, s := range []string{`name="target"`, `name="edition"`, `name="convert_home"`, `value="subscription"`} {
+		if strings.Contains(html, s) {
+			t.Fatal(s)
+		}
+	}
+	for _, suffix := range []string{"", "/"} {
+		f.status.URL = communityUpgradeRepository + suffix
+		f.status.HasToken = false
+		f.status.Kind = "github"
+		result = postAction(h, "/ui/admin/upgrade/check", url.Values{"csrf": {"csrf-test"}, "revision": {"1"}})
+		if binaryEdition() == "Community" {
+			if result.Code != 303 {
+				t.Fatal(result.Code)
+			}
+		} else if result.Code != 409 || f.checks != 0 {
+			t.Fatal("paid check used public source")
+		}
 	}
 }
 
@@ -214,6 +244,12 @@ func TestUpgradeSourcePreset(t *testing.T) {
 			result := postAction(h, "/ui/admin/upgrade/source", url.Values{"csrf": {"csrf-test"}, "revision": {"1"}, "source": {source}, "kind": {"gitea"}, "repository": {"https://mirror.example.test/releases"}, "token": {"never-forward-this"}})
 			switch source {
 			case "community":
+				if binaryEdition() != "Community" {
+					if result.Code != 400 || fake.status.Revision != 1 {
+						t.Fatal("paid preset")
+					}
+					return
+				}
 				if result.Code != 303 || fake.savedSettings.Kind != "github" || fake.savedSettings.URL != communityUpgradeRepository || fake.savedSettings.Token != "" || !fake.savedSettings.ClearToken || fake.savedSettings.Revision != 1 {
 					t.Fatalf("preset did not isolate credentials: status=%d", result.Code)
 				}
@@ -240,7 +276,7 @@ func TestUpgradeSourceRendering(t *testing.T) {
 		page := httptest.NewRecorder()
 		h.ServeHTTP(page, httptest.NewRequest("GET", "/ui/admin?tab=instance", nil))
 		html := page.Body.String()
-		for _, want := range []string{"Subscription — not available yet", "Advanced source settings", "does not change your installed edition", "clears any saved repository token"} {
+		for _, want := range []string{"Advanced source settings", "Custom source"} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("missing %q", want)
 			}
@@ -249,7 +285,7 @@ func TestUpgradeSourceRendering(t *testing.T) {
 			t.Fatal("technical details must start collapsed")
 		}
 		want := `value="custom" selected`
-		if !configured {
+		if !configured && binaryEdition() == "Community" {
 			want = `value="community" selected`
 		}
 		if !strings.Contains(html, want) {
@@ -261,19 +297,17 @@ func TestUpgradeSourceRendering(t *testing.T) {
 func TestUpgradeChangelog(t *testing.T) {
 	h, f := upgradeUI(t)
 	c := &f.status.Preview.Candidate
-	c.Transition = &selfupdate.Transition{From: "home", To: "pro"}
-	c.Release.Edition = "pro"
 	c.Release.Notes = "## [0.18.0]\r\n### Added\r\n- **Check** `<img>`\r\n  continued\r\n- second\n\n<script>alert(1)</script> [link](https://example.invalid) **missing"
 	for _, path := range []string{"/ui/admin?tab=instance", "/ui/admin/upgrade/status"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		body := w.Body.String()
-		for _, part := range []string{`<option value="pro" selected>`, "Edition: home → pro", "Project signature", `<details class="upgrade-changelog">`, "<h4>[0.18.0]</h4>", "<h5>Added</h5>", "<ul><li><strong>Check</strong> <code>&lt;img&gt;</code>", "continued</li><li>second</li></ul>", "&lt;script&gt;alert(1)&lt;/script&gt; [link](https://example.invalid) **missing"} {
+		for _, part := range []string{"Project signature", `<details class="upgrade-changelog">`, "<h4>[0.18.0]</h4>", "<h5>Added</h5>", "<ul><li><strong>Check</strong> <code>&lt;img&gt;</code>", "continued</li><li>second</li></ul>", "&lt;script&gt;alert(1)&lt;/script&gt; [link](https://example.invalid) **missing"} {
 			if !strings.Contains(body, part) {
 				t.Errorf("%s missing %q", path, part)
 			}
 		}
-		if strings.Index(body, "Edition: home") > strings.Index(body, "Refresh upgrade status") || strings.Index(body, "Refresh upgrade status") > strings.Index(body, "<summary>Changelog") {
+		if strings.Index(body, "Project signature") > strings.Index(body, "Refresh upgrade status") || strings.Index(body, "Refresh upgrade status") > strings.Index(body, "<summary>Changelog") {
 			t.Error("preview order")
 		}
 	}

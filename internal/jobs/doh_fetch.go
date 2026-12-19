@@ -1,0 +1,192 @@
+package jobs
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"net"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/BlackVS/gonetik/internal/domain"
+)
+
+var errFetchCA = errors.New("Router Fetch could not find a trusted CA. Review the chain and DNS and Fetch trust scopes.")
+var errFetch = errors.New("Router Fetch did not return a valid DoH answer. Check HTTPS access, Fetch permissions, certificate trust and the resolver URL.")
+
+// This deliberately accepts only a short, positive answer to our fixed A
+// question. A redirect, HTML, HTTP error or unrelated answer cannot pass.
+func validDoHAnswer(raw string) bool {
+	if len(raw) > 4096 {
+		return false
+	}
+	b, err := hex.DecodeString(raw)
+	if err != nil || len(b) < 29 || string(b[:2]) != "\x00\x00" || b[2]&0xfa != 0x80 || b[3]&0x4f != 0 || binary.BigEndian.Uint16(b[4:]) != 1 || string(b[12:29]) != "\x07example\x03com\x00\x00\x01\x00\x01" {
+		return false
+	}
+	count := int(binary.BigEndian.Uint16(b[6:]))
+	if count == 0 {
+		return false
+	}
+	rest := b[29:]
+	for i := 0; i < count; i++ {
+		switch {
+		case len(rest) >= 2 && string(rest[:2]) == "\xc0\x0c":
+			rest = rest[2:]
+		case len(rest) >= 13 && string(rest[:13]) == string(b[12:25]):
+			rest = rest[13:]
+		default:
+			return false
+		}
+		if len(rest) < 14 || string(rest[:4]) != "\x00\x01\x00\x01" || binary.BigEndian.Uint16(rest[8:]) != 4 {
+			return false
+		}
+		rest = rest[14:]
+	}
+	return len(rest) == 0 && string(b[8:12]) == "\x00\x00\x00\x00"
+}
+
+func (t dohTarget) fetch(ctx context.Context, endpoint string) error {
+	if _, err := dohHost(endpoint); err != nil {
+		return err
+	}
+	u, _ := url.Parse(endpoint)
+	if u.Query().Has("dns") {
+		return errURL
+	}
+	f, ok := t.Session.(interface {
+		FetchDoH(context.Context, string) string
+	})
+	if !ok {
+		return errFetch
+	}
+	raw := f.FetchDoH(ctx, endpoint)
+	if ctx.Err() != nil {
+		return errFetch
+	}
+	if raw == "missing-ca" {
+		return errFetchCA
+	}
+	if !validDoHAnswer(raw) {
+		return errFetch
+	}
+	return nil
+}
+
+func (t dohTarget) dnsTrust(ctx context.Context, chain DoHChain) bool {
+	if chain.Trust == dohReview {
+		return false
+	}
+	if chain.Trust == dohShared || chain.Trust == dohBoth || chain.Trust == dohPresent {
+		return true
+	}
+	scope := t.read(ctx, builtinTrust)
+	if scope == "default" {
+		scope = t.read(ctx, defaultTrust)
+	}
+	return validDoHScope(scope) && (scope == "all" || strings.Contains(";"+scope+";", ";dns;"))
+}
+
+// CheckDeviceDNS holds one device claim across both reads so a concurrent
+// provider switch cannot mix settings from different operations.
+func (e *Engine) CheckDeviceDNS(ctx context.Context, dev domain.Device) (DoHReport, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	ctx, release, err := e.claimDeviceForOp(ctx, dev.ID)
+	if err != nil {
+		return DoHReport{}, errors.New("Router busy. Try again later.")
+	}
+	defer release()
+	r, err := e.CheckDoH(ctx, dev)
+	if err != nil {
+		return r, err
+	}
+	r.Settings = append(r.Settings, e.checkDoHEndpoint(ctx, dev.ID)...)
+	return r, nil
+}
+
+// Check after the inventory read. Use the same pinned-session and destination
+// policy as repair, without opening Safe Mode or writing to the router.
+func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64) (rows []DoHRow) {
+	err := e.withDoH(ctx, id, func(ctx context.Context, t dohTarget) error {
+		rows = append(rows, t.resolverCheck(ctx))
+		s, err := t.state(ctx)
+		if err != nil {
+			return err
+		}
+		if s.raw == "" {
+			rows = append(rows, DoHRow{"Router Fetch", "Skipped because global DoH is not configured.", false})
+			return nil
+		}
+
+		ep, private, err := t.destination(ctx, s.host, net.DefaultResolver.LookupNetIP)
+		if err != nil {
+			return err
+		}
+		if len(private) > 0 {
+			rows = append(rows, DoHRow{"Provider name", "Skipped to avoid sending an internal provider name to a bootstrap server.", false})
+		} else {
+			rows = append(rows, t.bootstrapCheck(ctx, s.host))
+		}
+		roots, err := probeDoH(ctx, ep)
+		if err != nil {
+			rows = append(rows, DoHRow{"Gonetik TLS", errProbe.Error(), true})
+		} else {
+			chain := roots.describe(ctx, t, s.host, s.enabled)
+			rows = append(rows, DoHRow{"Gonetik TLS", s.host + " · Verified chain · SHA-256 " + chain.SHA256, false}, DoHRow{"Router CA", chain.Trust, chain.Trust == dohReview || !t.dnsTrust(ctx, chain)})
+		}
+		if err := t.fetch(ctx, s.raw); err != nil {
+			return err
+		}
+		rows = append(rows, DoHRow{"Router Fetch", "Verified HTTPS and received a DoH answer for example.com.", false})
+		return nil
+	})
+	if err != nil {
+		if len(rows) == 0 {
+			rows = append(rows, DoHRow{"Router DNS", "Not tested. Check the router connection and SSH identity.", true})
+		}
+		return append(rows, DoHRow{"Router Fetch", err.Error(), true})
+	}
+	return rows
+}
+
+// Exercise the normal DNS path, including the operator's forwarding rules.
+// Never flush a shared cache or attribute an answer to a specific upstream.
+func (t dohTarget) resolverCheck(ctx context.Context) DoHRow {
+	row, _ := t.tryResolver(ctx)
+	return row
+}
+func (t dohTarget) tryResolver(ctx context.Context) (DoHRow, bool) {
+	const label = "Router DNS"
+	for _, name := range []string{"example.org", "example.net", "example.com", "www.example.org"} {
+		if t.read(ctx, `:put [:len [/ip dns cache find where name="`+name+`"]]`) != "0" {
+			continue
+		}
+		v := t.read(ctx, `:put [:resolve domain-name="`+name+`" type=ipv4]`)
+		if addr, err := netip.ParseAddr(v); err == nil && addr.Is4() && publicDoH(addr) {
+			return DoHRow{label, "Router DNS answered for " + name + ". This does not identify the upstream server.", false}, true
+		}
+		return DoHRow{label, "No usable public IPv4 answer for " + name + ". Check DNS connectivity, local rules and provider diagnostics.", true}, true
+	}
+	return DoHRow{label, "No fresh test available. Names are cached or the cache cannot be read. Retry later.", true}, false
+}
+
+// Query only the first server already configured on the router, for the
+// configured provider name. Never forward a private profile or a test URL.
+func (t dohTarget) bootstrapCheck(ctx context.Context, host string) DoHRow {
+	const label = "Provider name"
+	if parsed, err := dohHost("https://" + host + "/dns-query"); err != nil || parsed != host {
+		return DoHRow{label, "Unsupported provider name.", true}
+	}
+	v := t.read(ctx, `:local servers [/ip dns get servers]; :if ([:len $servers]=0) do={:set servers [/ip dns get dynamic-servers]}; :if ([:len $servers]>0) do={:put [:resolve domain-name="`+host+`" type=ipv4 server=[:pick $servers 0]]} else={:put "none"}`)
+	if v == "none" {
+		return DoHRow{label, "No bootstrap server. Check for a static address for the DoH hostname.", true}
+	}
+	if a, err := netip.ParseAddr(v); err == nil && a.Is4() && publicDoH(a) {
+		return DoHRow{label, "The first configured DNS server resolved the provider hostname.", false}
+	}
+	return DoHRow{label, "Could not resolve the provider through the first configured DNS server. Check bootstrap DNS or static records.", true}
+}

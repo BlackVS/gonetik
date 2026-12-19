@@ -113,3 +113,21 @@ func TestDoHForwarders(t *testing.T) {
 		}
 	}
 }
+
+func TestDoHRouterResolution(t *testing.T) {
+	ctx := context.Background()
+	s := &dohSession{replies: map[string]string{}}
+	tg := dohTarget{Session: s}
+	if !tg.resolverCheck(ctx).Warning {
+		t.Fatal("unreadable cache")
+	}
+	s.replies[`:put [:len [/ip dns cache find where name="example.org"]]`] = "1"
+	s.replies[`:put [:len [/ip dns cache find where name="example.net"]]`] = "0"
+	for _, value := range []string{"", "10.0.0.1", "not-an-address", "93.184.216.34"} {
+		s.replies[`:put [:resolve domain-name="example.net" type=ipv4]`] = value
+		row := tg.resolverCheck(ctx)
+		if row.Warning == (value == "93.184.216.34") || !strings.Contains(row.Detail, "example.net") {
+			t.Fatal(row)
+		}
+	}
+}

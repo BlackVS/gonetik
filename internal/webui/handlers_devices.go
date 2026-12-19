@@ -98,6 +98,7 @@ type deviceDetail struct {
 	updateTabData
 	UpdateTab bool
 	BinaryTab bool
+	DNSTab    bool
 	Groups    []sqlite.DeviceGroup
 	GroupIDs  map[int64]bool
 	Device    domain.Device
@@ -134,6 +135,7 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusInternalServerError, "cannot read SSH identity evidence")
 		return
 	}
+	dd.DNSTab = r.URL.Query().Get("tab") == "dns" && session(r).IsAdmin()
 	dd.BinaryTab = r.URL.Query().Get("tab") == "binary"
 	dd.UpdateTab = r.URL.Query().Get("tab") == "update"
 	dd.updateTabData = savedUpdateTab(dev, "")
@@ -370,7 +372,7 @@ func (u *ui) deviceDoHCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	report, err := u.Engine.CheckDoH(r.Context(), dev)
+	report, err := u.Engine.CheckDeviceDNS(r.Context(), dev)
 	if err != nil {
 		// Replace a previous successful check rather than leave stale results visible.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -447,7 +449,7 @@ func (u *ui) deviceTrustHostKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := fmt.Sprintf("/ui/devices/%d", id)
-	if tab := vals.Get("tab"); tab == "update" || tab == "binary" {
+	if tab := vals.Get("tab"); tab == "update" || tab == "binary" || tab == "dns" {
 		path += "?tab=" + tab
 	}
 	u.flashRedirect(w, r, path, "Replacement SSH key trusted. Run Refresh device facts to verify connectivity; failed operations have not been retried.")

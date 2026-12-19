@@ -147,10 +147,9 @@
 {{if not $u.Unavailable}}
 <form id="upgrade-settings" method="post" action="/ui/admin/upgrade/source" hx-post="/ui/admin/upgrade/source" class="stack job-editor" data-busy="{{$u.Status.Busy}}" data-configured="{{$u.Status.Configured}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$u.Status.Revision}}">
-<label>Update source <select name="source" aria-describedby="upgrade-source-help"><option value="community" {{if eq $u.Source "community"}}selected{{end}}>Community</option><option value="subscription" disabled>Subscription — not available yet</option><option value="custom" {{if eq $u.Source "custom"}}selected{{end}}>Custom source — advanced</option></select></label>
-<p id="upgrade-source-help" class="muted small">Community provides public Community releases. Subscription distribution for Home and Pro is not available yet; use a supplied signed offline bundle or a custom source. Selecting a source does not change your installed edition. Home, Pro and legacy full installations cannot convert to Community.</p>
-<p class="muted small">Saving Community uses the public project source and clears any saved repository token. A custom source keeps your existing settings unless you edit them.</p>
-<details id="upgrade-custom-source">
+<label>Update source <select name="source" aria-describedby="upgrade-source-help">{{if eq binaryEdition "Community"}}<option value="community" {{if eq $u.Source "community"}}selected{{end}}>Community</option>{{end}}<option value="custom" {{if eq $u.Source "custom"}}selected{{end}}>Custom source — advanced</option></select></label>
+<p id="upgrade-source-help" class="muted small">{{if eq binaryEdition "Community"}}Community checks public GitHub releases without a token. Saving Community clears any saved repository token. Select Custom source to use a Community mirror.{{else}}Use a custom source for your installed edition. Subscription downloads are not available yet.{{end}}</p>
+<details id="upgrade-custom-source"{{if ne $u.Source "custom"}} hidden{{end}}>
 <summary>Advanced source settings</summary>
 <p class="muted small">These settings apply only when Custom source is selected. Use them for a mirror or a repository migration.</p>
 <label>Repository type <select name="kind"><option value="gitea" {{if eq $u.Status.Kind "gitea"}}selected{{end}}>Gitea repository</option><option value="github" {{if eq $u.Status.Kind "github"}}selected{{end}}>Public GitHub repository</option><option value="directory" {{if eq $u.Status.Kind "directory"}}selected{{end}}>HTTPS release directory</option></select></label>
@@ -394,8 +393,9 @@
 <p>Installed version: <strong>Gonetik {{binaryEdition}} {{$u.Version}}</strong></p>
 {{if $u.Unavailable}}
 <p class="warn">{{$u.Unavailable}}</p>
+<button class="btn" type="button" disabled>Check for upgrade</button>
 {{if $u.Watch}}<p>Waiting for the service to return. This page will retry.</p>{{else}}<p>To enable web upgrades, run <code>gonetik upgrade enable-web</code> once as <strong>root</strong> on the Gonetik host, then refresh the status below. The build must include the project verification key.</p>
-<p>{{if eq binaryEdition "Community"}}After enabling the helper and refreshing the status, choose Community to get public releases from GitHub.{{else}}For {{binaryEdition}}, configure a custom release source or use a signed offline bundle from the command line. The public GitHub releases are for Community only.{{end}}</p>{{end}}
+<p>{{if eq binaryEdition "Community"}}Refresh the status after enabling the helper. Community uses GitHub by default unless a custom source is saved.{{else}}For {{binaryEdition}}, configure a custom release source or use a signed offline bundle from the command line. The public GitHub releases are for Community only.{{end}}</p>{{end}}
 {{else}}
 <p>Status: <span class="pill {{pill $s.Phase}}">{{if $s.Phase}}{{$s.Phase}}{{else}}Not checked{{end}}</span></p>
 {{if $s.Error}}<p class="bad">{{$s.Error}}</p>{{end}}
@@ -406,11 +406,9 @@
 {{end}}
 <form class="upgrade-saved-action" method="post" action="/ui/admin/upgrade/check" hx-post="/ui/admin/upgrade/check" hx-disabled-elt="find button">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$s.Revision}}">
-<label>Target version <input name="target" placeholder="Latest stable release"></label>
-<label>Target edition <select name="edition"><option value="">Installed edition</option><option value="community"{{if eq $u.TargetEdition "community"}} selected{{end}}>Community</option><option value="home"{{if eq $u.TargetEdition "home"}} selected{{end}}>Home</option><option value="pro"{{if eq $u.TargetEdition "pro"}} selected{{end}}>Pro</option><option value="full"{{if eq $u.TargetEdition "full"}} selected{{end}}>Legacy full bridge</option></select></label>
-<label class="check"><input type="checkbox" name="convert_home" value="1"> Preview an explicit Pro to Home conversion</label>
-<p class="muted small">The selected edition must match the signed release. GitHub sources are public and use no token. Checking only prepares a preview; conversion needs a separate confirmation.</p>
-<button class="btn" data-saved-enabled="{{and $s.Configured (not $s.Busy)}}" {{if or (not $s.Configured) $s.Busy}}disabled{{end}}>Check for upgrade</button>
+{{if $u.NeedsCustom}}<p class="warn">The public Community repository does not provide this edition. Save a compatible custom source.</p>{{else if not $s.Configured}}<p class="warn">Choose an update source and click <strong>Save source</strong> before checking for upgrades.</p>{{end}}
+<p class="muted small">{{if eq $s.Kind "directory"}}Check the signed release in this directory.{{else}}Check the latest stable {{binaryEdition}} release.{{end}} Review the verified version before confirming installation.</p>
+<button class="btn" data-saved-enabled="{{$u.Ready}}" {{if not $u.Ready}}disabled{{end}}>Check for upgrade</button>
 </form>
 {{with $s.Preview}}
 <div class="stack">

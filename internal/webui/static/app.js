@@ -80,11 +80,30 @@
 		document.addEventListener(name, updateNewJobExportMode);
 	});
 
+	function updateProviderFields() {
+		var form = document.querySelector("#doh-provider form");
+		if (!form) return;
+		form.querySelectorAll("[data-provider-option]").forEach(function (group) {
+			var active = group.dataset.providerOption === form.elements.provider.value;
+			var input = group.querySelector("input");
+			group.hidden = !active;
+			input.disabled = !active;
+			input.required = active;
+		});
+	}
+	["DOMContentLoaded", "htmx:afterSwap", "change"].forEach(function (name) {
+		document.addEventListener(name, updateProviderFields);
+	});
+	window.addEventListener("pageshow", updateProviderFields);
+
 	var upgradeBaseline = new WeakMap();
 	function updateUpgradeControls() {
 		var form = document.getElementById("upgrade-settings");
 		if (!form) return;
 		var custom = form.elements.source.value === "custom";
+		var details = document.getElementById("upgrade-custom-source");
+		if (custom && details.hidden) details.open = true;
+		details.hidden = !custom;
 		form.querySelectorAll("#upgrade-custom-source input, #upgrade-custom-source select").forEach(function (field) {
 			field.disabled = !custom;
 		});
@@ -97,7 +116,7 @@
 		document.getElementById("upgrade-source-save").disabled = (!dirty && form.dataset.configured === "true") || busy;
 		document.getElementById("upgrade-unsaved").hidden = !dirty;
 		document.querySelectorAll(".upgrade-saved-action button").forEach(function (button) {
-			button.disabled = dirty || button.dataset.savedEnabled !== "true";
+			button.disabled = busy || dirty || button.dataset.savedEnabled !== "true";
 		});
 	}
 	["DOMContentLoaded", "htmx:afterSwap", "input", "change"].forEach(function (name) {
@@ -358,7 +377,7 @@
 				pane.classList.toggle("hidden", !sel);
 			}
 		});
-		var deviceTabs = {"tabbtn-snap":"snapshots", "tabbtn-bin":"binary", "tabbtn-upd":"update"};
+		var deviceTabs = {"tabbtn-snap":"snapshots", "tabbtn-bin":"binary", "tabbtn-upd":"update", "tabbtn-dns":"dns"};
 		if (deviceTabs[tab.id]) {
 			var url = new URL(window.location.href);
 			url.searchParams.set("tab", deviceTabs[tab.id]);
@@ -366,7 +385,7 @@
 		}
 	}
 	document.addEventListener("DOMContentLoaded", function () {
-		var tabs = {snapshots:"tabbtn-snap", binary:"tabbtn-bin", update:"tabbtn-upd"};
+		var tabs = {snapshots:"tabbtn-snap", binary:"tabbtn-bin", update:"tabbtn-upd", dns:"tabbtn-dns"};
 		var id = tabs[new URL(window.location.href).searchParams.get("tab")];
 		var tab = id && document.getElementById(id);
 		if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();

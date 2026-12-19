@@ -101,19 +101,40 @@ func addUpgradePlatformCommands(parent *cobra.Command) {
 }
 
 func readUpgradeSettings() (selfupdate.Settings, error) {
+	return readUpgradeSource(upgradeStateDir, defaultWebUpgrades())
+}
+
+const communitySourceURL = "https://github.com/BlackVS/gonetik"
+
+func readUpgradeSource(dir string, community bool) (selfupdate.Settings, error) {
 	var settings selfupdate.Settings
-	f, err := os.Open(filepath.Join(upgradeStateDir, "source.json"))
+	path := filepath.Join(dir, "source.json")
+	// Older enabled Community helpers may predate source initialization.
+	// Only an absent file gets a default. Never rewrite an operator's source.
+	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
+		if community {
+			return selfupdate.Settings{Kind: "github", URL: communitySourceURL}, nil
+		}
 		return settings, nil
 	}
+	if err != nil {
+		return settings, err
+	}
+	if !info.Mode().IsRegular() {
+		return settings, errors.New("unexpected updater source file type")
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return settings, err
 	}
 	defer f.Close()
 	decoder := json.NewDecoder(io.LimitReader(f, 16384))
 	decoder.DisallowUnknownFields()
-	err = decoder.Decode(&settings)
-	return settings, err
+	if err = decoder.Decode(&settings); err != nil {
+		return selfupdate.Settings{}, err
+	}
+	return settings, nil
 }
 
 type upgradeService struct {
@@ -128,7 +149,7 @@ func (s *upgradeService) status() selfupdate.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	settings, err := readUpgradeSettings()
-	status := selfupdate.Status{Configured: settings.URL != "", Kind: settings.Kind, URL: settings.URL, HasToken: settings.Token != "", Revision: settings.Revision, Busy: s.busy, Phase: s.phase, Error: s.lastError, Preview: s.preview}
+	status := selfupdate.Status{Configured: err == nil && settings.URL != "", Kind: settings.Kind, URL: settings.URL, HasToken: settings.Token != "", Revision: settings.Revision, Busy: s.busy, Phase: s.phase, Error: s.lastError, Preview: s.preview}
 	if err != nil {
 		status.Error = "Saved updater settings could not be read."
 	}
@@ -440,7 +461,7 @@ func initializeCommunitySource(dir string) error {
 		return err
 	}
 	// A concurrent source save wins. Never replace a file on initialization.
-	return writeUpgradeSettings(dir, selfupdate.Settings{Kind: "github", URL: "https://github.com/BlackVS/gonetik", Revision: 1}, os.Link)
+	return writeUpgradeSettings(dir, selfupdate.Settings{Kind: "github", URL: communitySourceURL, Revision: 1}, os.Link)
 }
 
 func writeUpgradeSettings(dir string, input selfupdate.Settings, publish func(string, string) error) error {
