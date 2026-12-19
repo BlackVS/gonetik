@@ -59,7 +59,8 @@ func addUpgradePlatformCommands(parent *cobra.Command) {
 		if _, err := embeddedReleaseKey(); err != nil {
 			return err
 		}
-		if _, err := upgradeHostPlan(cmd.Context()); err != nil {
+		host, err := upgradeHostPlan(cmd.Context())
+		if err != nil {
 			return err
 		}
 		if err := prepareUpgradeDirectory(); err != nil {
@@ -80,10 +81,20 @@ func addUpgradePlatformCommands(parent *cobra.Command) {
 		if _, err := installRun(cmd.Context(), nil, "/usr/bin/systemctl", "daemon-reload"); err != nil {
 			return err
 		}
+		community := defaultWebUpgrades() && host.identity.Edition == "community"
+		if community {
+			if err := initializeCommunitySource(upgradeStateDir); err != nil {
+				return err
+			}
+		}
 		if _, err := installRun(cmd.Context(), nil, "/usr/bin/systemctl", "enable", "--now", "gonetik-updater.socket"); err != nil {
 			return err
 		}
-		cmd.Println("Web updater enabled. Configure its repository under Settings > Instance.")
+		if community {
+			cmd.Println("Web updater enabled. Check for upgrades in Settings > Instance.")
+		} else {
+			cmd.Println("Web updater enabled. Configure its repository under Settings > Instance.")
+		}
 		return nil
 	}})
 	parent.AddCommand(&cobra.Command{Use: "service", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return serveUpgrade(cmd.Context()) }})
@@ -225,27 +236,7 @@ func (s *upgradeService) saveSettings(input selfupdate.Settings) error {
 	}
 	input.ClearToken = false
 	input.Revision++
-	data, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(upgradeStateDir, "source-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write(data)
-	if err = errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp.Name(), filepath.Join(upgradeStateDir, "source.json")); err != nil {
-		return err
-	}
-	directory, err := os.Open(upgradeStateDir)
-	if err != nil {
-		return err
-	}
-	if err = errors.Join(directory.Sync(), directory.Close()); err != nil {
+	if err := writeUpgradeSettings(upgradeStateDir, input, os.Rename); err != nil {
 		return err
 	}
 	if s.staged.File != "" {
@@ -433,4 +424,48 @@ func serveUpgrade(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// Only explicit helper activation seeds the source. A service restart or
+// upgrade must not change an existing installation's repository.
+func initializeCommunitySource(dir string) error {
+	info, err := os.Lstat(filepath.Join(dir, "source.json"))
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("unexpected updater source file type")
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	// A concurrent source save wins. Never replace a file on initialization.
+	return writeUpgradeSettings(dir, selfupdate.Settings{Kind: "github", URL: "https://github.com/BlackVS/gonetik", Revision: 1}, os.Link)
+}
+
+func writeUpgradeSettings(dir string, input selfupdate.Settings, publish func(string, string) error) error {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "source-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(data)
+	if err = errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	if err = publish(tmp.Name(), filepath.Join(dir, "source.json")); err != nil {
+		return err
+	}
+	directory, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err = errors.Join(directory.Sync(), directory.Close()); err != nil {
+		return err
+	}
+	return nil
 }

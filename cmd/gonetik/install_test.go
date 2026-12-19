@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BlackVS/gonetik/internal/edition"
 )
 
 func installTestOptions() installOptions {
@@ -230,10 +233,40 @@ func TestInstallPEMSizeAndType(t *testing.T) {
 	}
 }
 
+func TestCommunityWebDefaults(t *testing.T) {
+	previous := releasePublicKey
+	defer func() { releasePublicKey = previous }()
+	for _, key := range []string{"", "invalid", base64.StdEncoding.EncodeToString(make([]byte, 32))} {
+		releasePublicKey = key
+		cmd := installCmd()
+		want := key != "" && key != "invalid" && edition.Current().Name == "community"
+		got, err := cmd.Flags().GetBool("enable-web")
+		if err != nil || got != want {
+			t.Fatalf("default %v want %v, %v", got, want, err)
+		}
+		for _, v := range []string{"false", "true"} {
+			if err := cmd.ParseFlags([]string{"--headless", "--enable-web=" + v}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := cmd.Flags().GetBool("enable-web"); err != nil || got != (v == "true") {
+				t.Fatal("explicit flag ignored")
+			}
+		}
+		var b bytes.Buffer
+		printInstallPlan(&b, &installPlan{installOptions: installOptions{quick: true, EnableWeb: want}})
+		if strings.Contains(b.String(), "gonetik-updater.socket") != want || strings.Contains(b.String(), "Community on GitHub") != want {
+			t.Fatal(b.String())
+		}
+	}
+}
+
 func TestInstallWebUpdaterOptIn(t *testing.T) {
+	old := releasePublicKey
+	releasePublicKey = ""
+	defer func() { releasePublicKey = old }()
 	flag := installCmd().Flags().Lookup("enable-web")
 	if flag == nil || flag.DefValue != "false" {
-		t.Fatal("web upgrades must default to disabled")
+		t.Fatal("web upgrades must default to disabled without a key")
 	}
 	for _, enabled := range []bool{false, true} {
 		opts := installTestOptions()

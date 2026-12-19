@@ -46,6 +46,11 @@ type installPlan struct {
 	fingerprint string
 }
 
+func defaultWebUpgrades() bool {
+	_, err := embeddedReleaseKey()
+	return edition.Current().Name == "community" && err == nil
+}
+
 func installCmd() *cobra.Command {
 	o := installOptions{}
 	c := &cobra.Command{
@@ -69,7 +74,11 @@ func installCmd() *cobra.Command {
 					return err
 				}
 				if !o.quick && !cmd.Flags().Changed("enable-web") {
-					answer, err := installPrompt(cmd.OutOrStdout(), "Enable web upgrades with a privileged local systemd helper? (yes/no)", "no")
+					choice := "no"
+					if o.EnableWeb {
+						choice = "yes"
+					}
+					answer, err := installPrompt(cmd.OutOrStdout(), "Enable web upgrades with a privileged local systemd helper? (yes/no)", choice)
 					if err != nil {
 						return err
 					}
@@ -77,6 +86,7 @@ func installCmd() *cobra.Command {
 					case "yes", "y":
 						o.EnableWeb = true
 					case "no", "n":
+						o.EnableWeb = false
 					default:
 						return errors.New("answer yes or no for web upgrades")
 					}
@@ -126,7 +136,7 @@ func installCmd() *cobra.Command {
 	}
 	acmeFlags(c, &o)
 	f := c.Flags()
-	f.BoolVar(&o.EnableWeb, "enable-web", false, "enable the privileged local web upgrade helper after installation")
+	f.BoolVar(&o.EnableWeb, "enable-web", defaultWebUpgrades(), "enable the privileged local web upgrade helper after installation (use --enable-web=false to opt out)")
 	f.BoolVar(&o.Headless, "headless", false, "do not prompt; require explicit options")
 	f.BoolVar(&o.Confirm, "confirm", false, "approve the displayed host changes and service startup")
 	f.BoolVar(&o.PasswordStdin, "password-stdin", false, "read the first administrator password from stdin (headless only)")
@@ -406,7 +416,7 @@ func installSelfSigned(host string, now time.Time) ([]byte, []byte, error) {
 
 func printInstallPlan(out io.Writer, p *installPlan) {
 	if p.quick {
-		fmt.Fprintf(out, "  Browser       %s/ui/\n  Administrator %s (two-factor enrollment required)\n  Certificate   self-signed, valid for %s\n  Web upgrades  disabled\n", p.URL, p.Admin, p.host)
+		fmt.Fprintf(out, "  Browser       %s/ui/\n  Administrator %s (two-factor enrollment required)\n  Certificate   self-signed, valid for %s\n", p.URL, p.Admin, p.host)
 		fmt.Fprintln(out, "  Creates the gonetik account and starts gonetik.service at boot.")
 		fmt.Fprintln(out, "  Memory limit 768 MiB, swap limit 128 MiB.")
 	} else {
@@ -416,12 +426,15 @@ func printInstallPlan(out io.Writer, p *installPlan) {
 		if p.TLS == "letsencrypt" {
 			fmt.Fprintf(out, "Public certificate via %s with automatic renewal. HTTP-01 needs public DNS and port 80. DNS-01 uses a Cloudflare TXT record.\n", p.challenge)
 		}
-		if p.EnableWeb {
-			fmt.Fprintln(out, "Web upgrades: install gonetik-updater.service (root) and enable gonetik-updater.socket after HTTPS verification.")
-		} else {
-			fmt.Fprintln(out, "Web upgrades: disabled.")
-		}
 		fmt.Fprintf(out, "Install this executable as /usr/local/bin/gonetik\nService: gonetik.service, account: gonetik (no interactive login)\nConfiguration: /etc/gonetik/config.yaml\nTLS files: /etc/gonetik/tls/\nPrivate state: /var/lib/gonetik and /var/lib/gonetik-external-copies\nHTTPS: %s (listen %s)\nAdministrator: %s; second-factor enrollment required\nTLS: %s; certificate SHA-256: %s\nMemory limit: 768 MiB; swap limit: 128 MiB\n", p.URL, p.Listen, p.Admin, p.TLS, p.fingerprint)
+	}
+	if p.EnableWeb {
+		fmt.Fprintln(out, "Web upgrades: install gonetik-updater.service (root) and enable gonetik-updater.socket after HTTPS verification.")
+		if edition.Current().Name == "community" {
+			fmt.Fprintln(out, "Default source: Gonetik Community on GitHub. An administrator must confirm each upgrade.")
+		}
+	} else {
+		fmt.Fprintln(out, "Web upgrades: disabled.")
 	}
 	if p.TLS == "self-signed" {
 		fmt.Fprintln(out, "Your browser may warn about this self-signed certificate.")

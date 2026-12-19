@@ -386,6 +386,8 @@
 {{end}}
 {{end}}
 
+{{define "upgrade-note-line"}}{{range .}}{{if eq .Kind "strong"}}<strong>{{.Text}}</strong>{{else if eq .Kind "code"}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+
 {{define "instance-upgrade-status"}}
 {{$u := .Data.Instance.Upgrade}}{{$s := $u.Status}}
 <div id="instance-upgrade-status" class="stack" data-busy="{{if or $s.Busy $u.Unavailable}}true{{else}}false{{end}}" data-upgrade-phase="{{$s.Phase}}" {{if $u.Watch}}hx-get="/ui/admin/upgrade/status?watch=1" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
@@ -405,26 +407,44 @@
 <form class="upgrade-saved-action" method="post" action="/ui/admin/upgrade/check" hx-post="/ui/admin/upgrade/check" hx-disabled-elt="find button">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$s.Revision}}">
 <label>Target version <input name="target" placeholder="Latest stable release"></label>
-<label>Target edition <select name="edition"><option value="">Installed edition</option><option value="community">Community</option><option value="home">Home</option><option value="pro">Pro</option><option value="full">Legacy full bridge</option></select></label>
+<label>Target edition <select name="edition"><option value="">Installed edition</option><option value="community"{{if eq $u.TargetEdition "community"}} selected{{end}}>Community</option><option value="home"{{if eq $u.TargetEdition "home"}} selected{{end}}>Home</option><option value="pro"{{if eq $u.TargetEdition "pro"}} selected{{end}}>Pro</option><option value="full"{{if eq $u.TargetEdition "full"}} selected{{end}}>Legacy full bridge</option></select></label>
 <label class="check"><input type="checkbox" name="convert_home" value="1"> Preview an explicit Pro to Home conversion</label>
 <p class="muted small">The selected edition must match the signed release. GitHub sources are public and use no token. Checking only prepares a preview; conversion needs a separate confirmation.</p>
 <button class="btn" data-saved-enabled="{{and $s.Configured (not $s.Busy)}}" {{if or (not $s.Configured) $s.Busy}}disabled{{end}}>Check for upgrade</button>
 </form>
 {{with $s.Preview}}
-<div class="stack"><p><strong>{{.Installed}} → {{.Candidate.Release.Version}}</strong></p><p>{{.Candidate.Release.Notes}}</p><p class="muted small">Project signature and binary SHA-256 verified.</p>
+<div class="stack">
+<p><strong>{{.Installed}} → {{.Candidate.Release.Version}}</strong>{{with .Candidate.Transition}} · <strong>Edition: {{.From}} → {{.To}}</strong>{{end}}</p>
+<p class="muted small">Project signature and binary SHA-256 verified.{{if .Candidate.Transition}} Compiled identity and supported database schema verified.{{end}}</p>
 {{with .Candidate.Transition}}
-<p><strong>Edition: {{.From}} → {{.To}}</strong>. Compiled identity and supported database schema verified.</p>
 {{if and (eq .From "pro") (eq .To "home")}}
 <p class="warn">Home conversion suspends {{len .SuspendedSchedules}} Pro schedules, {{.StorageMonitors}} storage checks, {{.PendingWebhook}} pending webhook deliveries and {{.PendingStorage}} pending storage alerts. History, credentials and backups remain. Returning to Pro does not resume this work automatically.</p>
 {{if .SuspendedSchedules}}<details><summary>Schedules to suspend</summary><ul>{{range .SuspendedSchedules}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
 {{end}}{{end}}</div>
+{{end}}
+{{end}}
+<div class="btn-row upgrade-actions">
+{{if not $u.Unavailable}}{{with $s.Preview}}
 <form class="upgrade-saved-action" method="post" action="/ui/admin/upgrade/apply" hx-post="/ui/admin/upgrade/apply" hx-target="#modal" hx-disabled-elt="find button">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="preview" value="{{.ID}}">
 <button class="btn btn-warn" data-saved-enabled="true">Upgrade Gonetik to {{.Candidate.Release.Version}}</button>
 </form>
 {{end}}
 {{end}}
-<div class="btn-row"><a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a></div>
+<a class="btn" href="/ui/admin?tab=instance#gonetik-upgrade">Refresh upgrade status</a>
+</div>
+{{with $u.Notes}}
+<details class="upgrade-changelog"><summary>Changelog</summary>
+<div class="upgrade-notes" role="region" aria-label="Release notes" tabindex="0">
+{{range .}}
+{{if eq .Kind "list"}}<ul>{{range .Lines}}<li>{{template "upgrade-note-line" .}}</li>{{end}}</ul>
+{{else if eq .Kind "title"}}<h4>{{template "upgrade-note-line" (index .Lines 0)}}</h4>
+{{else if eq .Kind "section"}}<h5>{{template "upgrade-note-line" (index .Lines 0)}}</h5>
+{{else}}<p>{{template "upgrade-note-line" (index .Lines 0)}}</p>{{end}}
+{{end}}
+</div>
+</details>
+{{end}}
 </div>
 {{end}}
 

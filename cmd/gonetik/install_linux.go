@@ -228,7 +228,11 @@ func applyInstall(ctx context.Context, p *installPlan, password []byte, out io.W
 	if err != nil {
 		return fmt.Errorf("Gonetik installation succeeded, but web updater setup failed. Retry as root with gonetik upgrade enable-web: %w", err)
 	}
-	fmt.Fprintln(out, "Web updater enabled. Configure the release source in Settings > Instance.")
+	if defaultWebUpgrades() {
+		fmt.Fprintln(out, "Web updater enabled. Check for upgrades in Settings > Instance.")
+	} else {
+		fmt.Fprintln(out, "Web updater enabled. Configure the release source in Settings > Instance.")
+	}
 	return nil
 }
 

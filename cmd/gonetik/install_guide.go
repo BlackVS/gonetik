@@ -99,7 +99,11 @@ func guidedInstall(cmd *cobra.Command, o *installOptions) error {
 		ips, err := installAddresses()
 		if err == nil && len(ips) > 0 {
 			fmt.Fprintln(out, "\n  1  Default    Local IP, HTTPS port 443, admin, self-signed TLS")
-			fmt.Fprintln(out, "                Web upgrades off. You can enable them later.")
+			if o.EnableWeb {
+				fmt.Fprintln(out, "                Web upgrades via GitHub (root helper). Choose Advanced to opt out.")
+			} else {
+				fmt.Fprintln(out, "                Web upgrades off. You can enable them later.")
+			}
 			fmt.Fprintln(out, "  2  Advanced   Address, port, administrator, TLS and web upgrades")
 			ask := func(label, def string) (string, error) { return installPrompt(out, label, def) }
 			for {

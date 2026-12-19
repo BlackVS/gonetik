@@ -16,6 +16,7 @@ import (
 
 	"github.com/BlackVS/gonetik/internal/selfupdate"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 func TestBrowserGonetikUpgrade(t *testing.T)        { testBrowserUpgrade(t, false) }
@@ -25,6 +26,8 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			h, fake := upgradeUI(t)
+			fake.status.Preview.Candidate.Release.Edition = "pro"
+			fake.status.Preview.Candidate.Release.Notes = "### Added\n- `" + strings.Repeat("x", 500) + "`\n" + strings.Repeat("- A release note\n", 90)
 			if conversion {
 				fake.status.Preview.Candidate.Release.Edition = "home"
 				fake.status.Preview.Candidate.Transition = &selfupdate.Transition{From: "pro", To: "home", Digest: strings.Repeat("a", 64), SuspendedSchedules: []string{"Weekly report", "External backup copies"}, StorageMonitors: 1, PendingWebhook: 3, PendingStorage: 4}
@@ -59,6 +62,26 @@ func testBrowserUpgrade(t *testing.T, conversion bool) {
 			}
 			if !clean || !dirty || !restored || overflow {
 				t.Fatalf("controls/layout: clean=%v dirty=%v restored=%v overflow=%v", clean, dirty, restored, overflow)
+			}
+			var layout, scroll bool
+			target := "pro"
+			if conversion {
+				target = "home"
+			}
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(`!document.querySelector('.upgrade-changelog').open && document.querySelector('select[name=edition]').value==='`+target+`' && (innerWidth<900 || Math.abs(document.querySelector('.upgrade-actions button').getBoundingClientRect().top-document.querySelector('.upgrade-actions a').getBoundingClientRect().top)<3)`, &layout),
+				chromedp.Click(".upgrade-changelog summary", chromedp.ByQuery),
+				chromedp.WaitVisible(".upgrade-notes", chromedp.ByQuery),
+				chromedp.Evaluate(`document.querySelector('.upgrade-notes').scrollIntoView({block:'center',behavior:'instant'})`, nil),
+				chromedp.Focus(".upgrade-changelog summary", chromedp.ByQuery),
+				chromedp.KeyEvent(kb.Tab),
+				chromedp.Poll(`document.activeElement.matches('.upgrade-notes')`, nil, chromedp.WithPollingTimeout(3*time.Second)),
+				chromedp.Evaluate(`document.activeElement.scrollBy(0,100)`, nil),
+				chromedp.Poll(`document.querySelector('.upgrade-notes').scrollTop>0`, nil, chromedp.WithPollingTimeout(3*time.Second)),
+				chromedp.Evaluate(`(()=>{const n=document.querySelector('.upgrade-notes');return n.clientHeight<=innerHeight*.4+1 && n.scrollWidth<=n.clientWidth && document.documentElement.scrollWidth<=innerWidth})()`, &scroll),
+				chromedp.Click(".upgrade-changelog summary", chromedp.ByQuery),
+			); err != nil || !layout || !scroll {
+				t.Fatalf("preview layout=%v scroll=%v err=%v", layout, scroll, err)
 			}
 			if dir := os.Getenv("GONETIK_UPGRADE_SCREENSHOTS"); dir != "" {
 				var screenshot []byte

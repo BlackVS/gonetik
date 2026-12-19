@@ -257,3 +257,32 @@ func TestUpgradeSourceRendering(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeChangelog(t *testing.T) {
+	h, f := upgradeUI(t)
+	c := &f.status.Preview.Candidate
+	c.Transition = &selfupdate.Transition{From: "home", To: "pro"}
+	c.Release.Edition = "pro"
+	c.Release.Notes = "## [0.18.0]\r\n### Added\r\n- **Check** `<img>`\r\n  continued\r\n- second\n\n<script>alert(1)</script> [link](https://example.invalid) **missing"
+	for _, path := range []string{"/ui/admin?tab=instance", "/ui/admin/upgrade/status"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		body := w.Body.String()
+		for _, part := range []string{`<option value="pro" selected>`, "Edition: home → pro", "Project signature", `<details class="upgrade-changelog">`, "<h4>[0.18.0]</h4>", "<h5>Added</h5>", "<ul><li><strong>Check</strong> <code>&lt;img&gt;</code>", "continued</li><li>second</li></ul>", "&lt;script&gt;alert(1)&lt;/script&gt; [link](https://example.invalid) **missing"} {
+			if !strings.Contains(body, part) {
+				t.Errorf("%s missing %q", path, part)
+			}
+		}
+		if strings.Index(body, "Edition: home") > strings.Index(body, "Refresh upgrade status") || strings.Index(body, "Refresh upgrade status") > strings.Index(body, "<summary>Changelog") {
+			t.Error("preview order")
+		}
+	}
+	c.Release.Notes = " \r\n"
+	c.Release.Edition = ""
+	c.Transition = nil
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/admin/upgrade/status", nil))
+	if strings.Contains(w.Body.String(), "upgrade-changelog") || strings.Contains(w.Body.String(), " selected>") || !strings.Contains(w.Body.String(), "Refresh upgrade status") {
+		t.Error("empty legacy preview")
+	}
+}

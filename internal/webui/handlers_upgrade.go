@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,11 +17,13 @@ import (
 const communityUpgradeRepository = "https://github.com/BlackVS/gonetik"
 
 type upgradePageData struct {
-	Source      string
-	Status      selfupdate.Status
-	Unavailable string
-	Watch       bool
-	Version     string
+	Source        string
+	TargetEdition string
+	Notes         []noteBlock
+	Status        selfupdate.Status
+	Unavailable   string
+	Watch         bool
+	Version       string
 }
 
 func (u *ui) upgradeData(r *http.Request) upgradePageData {
@@ -35,6 +38,13 @@ func (u *ui) upgradeData(r *http.Request) upgradePageData {
 	if err != nil {
 		data.Unavailable = err.Error()
 		data.Watch = r.URL.Query().Get("watch") == "1"
+	}
+	if preview := status.Preview; err == nil && preview != nil {
+		data.TargetEdition = preview.Candidate.Release.Edition
+		if tr := preview.Candidate.Transition; tr != nil {
+			data.TargetEdition = tr.To
+		}
+		data.Notes = releaseNotes(preview.Candidate.Release.Notes)
 	}
 	return data
 }
@@ -135,4 +145,68 @@ func (u *ui) upgradeApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.flashRedirect(w, r, "/ui/admin?tab=instance", "Upgrade requested. Follow the status below; success is reported only after the service checks pass.")
+}
+
+// Keep all publisher text in html/template text contexts. Only the small
+// subset used by our release manifests (at most 16 KiB) has formatting.
+type noteSpan struct{ Kind, Text string }
+type noteBlock struct {
+	Kind  string
+	Lines [][]noteSpan
+}
+
+var noteMarkup = regexp.MustCompile("`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*")
+
+func noteSpans(line string) []noteSpan {
+	var spans []noteSpan
+	start := 0
+	for _, pair := range noteMarkup.FindAllStringIndex(line, -1) {
+		if pair[0] > start {
+			spans = append(spans, noteSpan{"", line[start:pair[0]]})
+		}
+		item := line[pair[0]:pair[1]]
+		if item[0] == '`' {
+			spans = append(spans, noteSpan{"code", item[1 : len(item)-1]})
+		} else {
+			spans = append(spans, noteSpan{"strong", item[2 : len(item)-2]})
+		}
+		start = pair[1]
+	}
+	if start < len(line) {
+		spans = append(spans, noteSpan{"", line[start:]})
+	}
+	return spans
+}
+
+func releaseNotes(text string) []noteBlock {
+	var blocks []noteBlock
+	lines := strings.Split(text, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		kind := "paragraph"
+		switch {
+		case strings.HasPrefix(line, "## "):
+			kind, line = "title", line[3:]
+		case strings.HasPrefix(line, "### "):
+			kind, line = "section", line[4:]
+		case strings.HasPrefix(line, "- "):
+			kind, line = "list", line[2:]
+			start := i
+			for i+1 < len(lines) && strings.HasPrefix(lines[i+1], "  ") && strings.TrimSpace(lines[i+1]) != "" {
+				i++
+			}
+			if i > start {
+				line += " " + strings.Join(lines[start+1:i+1], " ")
+			}
+		}
+		if kind != "list" || len(blocks) == 0 || blocks[len(blocks)-1].Kind != "list" {
+			blocks = append(blocks, noteBlock{Kind: kind})
+		}
+		b := &blocks[len(blocks)-1]
+		b.Lines = append(b.Lines, noteSpans(strings.ReplaceAll(line, "\r", "")))
+	}
+	return blocks
 }

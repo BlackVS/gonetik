@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/config"
+	"github.com/BlackVS/gonetik/internal/selfupdate"
 )
 
 func TestInstallFilesRefuseOverwrite(t *testing.T) {
@@ -194,4 +196,46 @@ func TestInstallCancellationStopsChildGroup(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("descendant survived command cancellation")
+}
+
+func TestCommunityWebSource(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.json")
+	if err := initializeCommunitySource(dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	var cfg selfupdate.Settings
+	if err != nil || json.Unmarshal(raw, &cfg) != nil || cfg != (selfupdate.Settings{Kind: "github", URL: "https://github.com/BlackVS/gonetik", Revision: 1}) {
+		t.Fatal("invalid default source")
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("source permissions")
+	}
+	for _, existing := range []string{`{"kind":"gitea","url":"https://example.org/team/app","token":"test","revision":3}`, "{"} {
+		if err := os.WriteFile(path, []byte(existing), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := initializeCommunitySource(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeUpgradeSettings(dir, cfg, os.Link); !os.IsExist(err) {
+			t.Fatalf("concurrent create: %v", err)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != existing {
+			t.Fatal("replaced source")
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeCommunitySource(dir); err == nil {
+		t.Fatal("accepted dangling symlink")
+	}
+	if err := initializeCommunitySource(filepath.Join(dir, "absent")); err == nil {
+		t.Fatal("ignored write failure")
+	}
 }

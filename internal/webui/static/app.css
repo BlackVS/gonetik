@@ -611,6 +611,29 @@ pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none
 .tls-guide summary { color: var(--accent); }
 .instance-settings .stack { min-width: 0; }
 .instance-settings dd { overflow-wrap: anywhere; }
+#instance-upgrade-status > p,
+#instance-upgrade-status > .stack > p { margin-block: 2px; }
+.upgrade-actions { margin-block: 6px; }
+.upgrade-changelog summary { cursor: pointer; color: var(--accent); }
+.upgrade-notes {
+	margin-top: 6px;
+	max-height: min(40vh, 22rem);
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	padding: 12px 16px;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	line-height: 1.5;
+}
+.upgrade-notes:focus-visible { outline: 2px solid var(--accent); }
+.upgrade-notes :is(h4, h5, ul, p) { margin: 0; }
+.upgrade-notes h4 { font-size: 1.05em; }
+.upgrade-notes h5 { font-size: 1em; color: var(--accent); }
+.upgrade-notes * + h5 { margin-top: 12px; }
+.upgrade-notes ul { padding-left: 1.3em; }
+.upgrade-notes li { margin-top: 6px; }
+.upgrade-notes code { white-space: normal; }
 /* Whole-service backup card: failure text, object keys and operation IDs wrap inside it. */
 .instance-backup { max-width: 760px; }
 .instance-backup table.kv td:first-child { width: 11em; }
