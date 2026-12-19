@@ -29,10 +29,10 @@ the download prerequisites:
 apt-get update && apt-get install -y ca-certificates curl python3 openssl
 ```
 
-Paste this one line in the root shell for **Community v0.18.0**.
+Paste this one line in the root shell for **Community v0.18.1**.
 
 ```sh
-(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.18.0)
+(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.18.1)
 ```
 
 This command trusts the reviewed README and GitHub HTTPS. It checks the
@@ -47,12 +47,15 @@ Never skip a failed check.
   opens Advanced directly if it finds no suitable private IP address.
   Community automatically uses a self-signed certificate.
 
-For web upgrades in **v0.18.0**, choose **Advanced** and answer **yes** to
-enable the privileged helper. After signing in, select **Community** under
-Settings → Instance and save. GitHub requires no token for these releases.
-Newer Community installers with the embedded verification key enable the
-helper and select GitHub by default on fresh hosts. Each upgrade still
-requires confirmation.
+**Web upgrades are enabled by default on fresh Community installations.**
+The installer enables a privileged local helper after HTTPS verification.
+Gonetik itself runs as the `gonetik` user. If no release source is configured,
+the installer selects public GitHub releases without a token. An administrator
+must still confirm each upgrade in **Settings → Instance**.
+
+To opt out, choose **Advanced** and answer **no** when asked about web
+upgrades. For unattended installation, pass `--enable-web=false`.
+Upgrading an existing installation preserves its updater settings.
 
 Your browser may warn until you trust the certificate. HSTS can block
 access by DNS name until then. Copy only `/etc/gonetik/tls/fullchain.pem`
@@ -75,7 +78,7 @@ gonetik --version
 gonetik edition
 ```
 
-Expect `enabled`, `active`, version `v0.18.0` and edition `community`. For a startup
+Expect `enabled`, `active`, version `v0.18.1` and edition `community`. For a startup
 failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run the
 installer over partial state; it refuses an existing installation to protect it.
 The launcher removes temporary downloads on normal exit. The installed
@@ -83,8 +86,8 @@ executable is `/usr/local/bin/gonetik`.
 
 ### Offline and unattended installation
 
-For [v0.18.0 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.18.0/gonetik-community-linux-amd64),
-the binary SHA-256 is `47b35b2cd5300f97d7bfdb4eaf1eac63a40974fb8e91b0947c34756de9f2c8e3`.
+For [v0.18.1 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.18.1/gonetik-community-linux-amd64),
+the binary SHA-256 is `4b5f4ed5cbcc8e2b22b59fb28d913db5da780d8290114fe60f0e80a02627428a`.
 For an offline host, transfer the same verified binary from a connected machine,
 repeat the pinned hash check on the destination, then run its `install` wizard.
 The host needs the system packages already installed; the wizard itself performs
