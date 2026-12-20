@@ -30,6 +30,7 @@ func TestBrowserDoH(t *testing.T) {
 			var text string
 			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 900), chromedp.Navigate(srv.URL+"/ui/devices/1"),
 				chromedp.Click("#tabbtn-dns", chromedp.ByQuery), chromedp.WaitVisible("#check-doh", chromedp.ByQuery), chromedp.Click("#check-doh", chromedp.ByQuery), chromedp.WaitVisible("#doh-result h3", chromedp.ByQuery),
+				chromedp.Poll(`document.querySelector('#doh-result h3 .pill-busy')?.textContent==='Warning' && document.querySelector('#doh-result .kv .pill-ok')?.textContent==='Passed' && document.querySelector('#doh-result .kv .pill-idle')?.textContent==='Info'`, nil),
 				chromedp.Evaluate(`document.querySelector('#doh-result .kv tbody').insertRow().insertCell().textContent='';document.querySelector('#doh-result .kv tbody tr:last-child').insertCell().textContent='a'.repeat(64);true`, nil),
 				chromedp.Poll(`document.querySelector('#doh-result .kv').getBoundingClientRect().right<=innerWidth+1`, nil),
 				chromedp.Click("#doh-result summary", chromedp.ByQuery),
@@ -59,6 +60,10 @@ func TestBrowserDoH(t *testing.T) {
 				chromedp.Evaluate(`!!document.querySelector('#doh-repair')`, &repair),
 				chromedp.Poll(`!document.querySelector('#doh-chain') && location.search.includes('tab=dns')`, nil)); err != nil {
 				t.Fatal(err)
+			}
+			var flush bool
+			if err := chromedp.Run(ctx, chromedp.Evaluate("!!document.querySelector('input[name=flush]')", &flush)); err != nil || flush != repair {
+				t.Fatal("incorrect cache control", err)
 			}
 			if provider != repair || repair != hasCapability("configuration.changes") {
 				t.Fatal("wrong DoH edition controls")

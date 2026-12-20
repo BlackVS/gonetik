@@ -4,6 +4,7 @@ package webui
 
 import (
 	"github.com/BlackVS/gonetik/internal/capability"
+	"github.com/BlackVS/gonetik/internal/domain"
 	"net/http"
 )
 
@@ -182,5 +183,9 @@ func (u *ui) deviceDoHRepair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *ui) deviceDoHProvider(w http.ResponseWriter, r *http.Request) {
+	u.unavailable(w, r, capability.Changes)
+}
+
+func (u *ui) deviceDNSFlush(w http.ResponseWriter, r *http.Request, dev domain.Device) {
 	u.unavailable(w, r, capability.Changes)
 }

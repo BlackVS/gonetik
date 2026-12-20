@@ -1,18 +1,10 @@
-# Gonetik Community v0.18.2
+# Gonetik Community v0.19.0
 
 ### Changed
 
-- Open a router's **DNS** tab and select **Check DNS** to test normal DNS
-  resolution and the configured DoH endpoint separately. The results show
-  provider name resolution for public destinations, certificate trust and
-  a direct HTTPS query from Router Fetch. An ordinary lookup can follow local
-  rules and cannot identify which upstream server answered.
-- Web upgrades stay on the installed edition. Use **Settings → Instance** to
-  check the latest release from the saved source. Custom source fields appear
-  only when selected. Save edits before checking for an upgrade.
-
-### Fixed
-
-- When the local updater is unavailable, the page explains how to enable it
-  and disables upgrade actions. Community uses public GitHub releases without
-  a token when the updater has the project verification key and no saved source.
+- **Check DNS** now shows a color-coded result for each check and suggests
+  what to do next. Compare **Router DNS**, **Gonetik TLS** and **Router Fetch**
+  to see whether the router can resolve names, Gonetik can verify the provider's
+  certificate and the router can reach the DoH service over verified HTTPS.
+  A successful lookup alone cannot identify the upstream server. Historical
+  log entries are shown separately from current results.

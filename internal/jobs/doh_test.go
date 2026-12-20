@@ -37,7 +37,7 @@ func TestDoHLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep, err := e.CheckDoH(ctx, dev)
-	if err != nil || !session.closed || len(rep.Settings) != 6 || !rep.Settings[5].Warning {
+	if err != nil || !session.closed || len(rep.Settings) != 6 || !rep.Settings[5].Warning() {
 		t.Fatal("incomplete diagnostics or session left open")
 	}
 	out := fmt.Sprint(rep)
@@ -51,7 +51,7 @@ func TestDoHLive(t *testing.T) {
 	session.replies[builtinTrust] = "fetch;www"
 	session.replies[routerTime] = fmt.Sprint(time.Now().UnixNano())
 	rep, err = e.CheckDoH(ctx, dev)
-	if err != nil || !strings.Contains(fmt.Sprint(rep.Settings), "Not configured") || strings.Contains(fmt.Sprint(rep.Settings), "Disabled") || !strings.Contains(fmt.Sprint(rep.Settings), "DNS not listed") || rep.Settings[len(rep.Settings)-1].Warning {
+	if err != nil || !strings.Contains(fmt.Sprint(rep.Settings), "Not configured") || strings.Contains(fmt.Sprint(rep.Settings), "Disabled") || !strings.Contains(fmt.Sprint(rep.Settings), "DNS not listed") || rep.Settings[len(rep.Settings)-1].Warning() {
 		t.Error("inactive resolver or clock misclassified")
 	}
 	for _, flag := range []string{"true", "unknown"} {
@@ -59,7 +59,7 @@ func TestDoHLive(t *testing.T) {
 		session.replies[globalProvider] = "private"
 		delete(session.replies, builtinTrust)
 		rep, err = e.CheckDoH(ctx, dev)
-		if err != nil || strings.Contains(fmt.Sprint(rep), "private") || rep.Settings[1].Warning != (flag == "unknown") {
+		if err != nil || strings.Contains(fmt.Sprint(rep), "private") || rep.Settings[1].Warning() != (flag == "unknown") {
 			t.Error("bad optional reply handling")
 		}
 	}
@@ -118,7 +118,7 @@ func TestDoHRouterResolution(t *testing.T) {
 	ctx := context.Background()
 	s := &dohSession{replies: map[string]string{}}
 	tg := dohTarget{Session: s}
-	if !tg.resolverCheck(ctx).Warning {
+	if !tg.resolverCheck(ctx).Warning() {
 		t.Fatal("unreadable cache")
 	}
 	s.replies[`:put [:len [/ip dns cache find where name="example.org"]]`] = "1"
@@ -126,8 +126,47 @@ func TestDoHRouterResolution(t *testing.T) {
 	for _, value := range []string{"", "10.0.0.1", "not-an-address", "93.184.216.34"} {
 		s.replies[`:put [:resolve domain-name="example.net" type=ipv4]`] = value
 		row := tg.resolverCheck(ctx)
-		if row.Warning == (value == "93.184.216.34") || !strings.Contains(row.Detail, "example.net") {
+		if row.Warning() == (value == "93.184.216.34") || !strings.Contains(row.Detail, "example.net") {
 			t.Fatal(row)
+		}
+	}
+}
+
+func TestDoHReportAdvice(t *testing.T) {
+	var r DoHReport
+	r.History = []DoHRow{{"Old log", "1", "Failed"}}
+	r.Settings = []DoHRow{{"Router DNS", "answered", "Passed"}, {"Provider name", "private", "Skipped"}}
+	if r.Status() != "Passed" {
+		t.Fatal("history or intentional skip affected current result")
+	}
+	r.Settings = append(r.Settings, DoHRow{"Verify certificate", "Disabled", "Warning"})
+	if r.Status() != "Warning" {
+		t.Fatal("missing warning")
+	}
+	r.Settings = append(r.Settings, DoHRow{"Router Fetch", "missing CA", "Failed"})
+	if r.Status() != "Failed" {
+		t.Fatal("failed probe must outrank warning")
+	}
+	for _, tc := range []struct {
+		chain          DoHChain
+		enabled, trust bool
+		fetch          error
+		dns            DNSStatus
+		repair         bool
+	}{
+		{DoHChain{Multiple: true, Candidate: "abc"}, false, true, errFetchCA, "Passed", true},
+		{DoHChain{Multiple: true}, false, true, errFetchCA, "Passed", false},
+		{DoHChain{Trust: dohMissing}, true, true, errFetchCA, "Passed", false},
+		{DoHChain{Trust: dohMissing}, true, true, errFetchCA, "Warning", false},
+		{DoHChain{Trust: dohMissing}, true, true, errFetchCA, "Failed", true},
+		{DoHChain{Trust: dohReview}, false, false, errFetchCA, "Passed", false},
+		{DoHChain{}, false, true, nil, "Passed", true},
+		{DoHChain{}, false, false, nil, "Passed", false},
+	} {
+		var report DoHReport
+		report.advise(tc.chain, tc.enabled, tc.trust, tc.fetch, tc.dns)
+		if report.RepairPreview != tc.repair || report.Advice == "" {
+			t.Errorf("%+v: %+v", tc, report)
 		}
 	}
 }

@@ -377,7 +377,7 @@
 				pane.classList.toggle("hidden", !sel);
 			}
 		});
-		var deviceTabs = {"tabbtn-snap":"snapshots", "tabbtn-bin":"binary", "tabbtn-upd":"update", "tabbtn-dns":"dns"};
+		var deviceTabs = {"tabbtn-snap":"snapshots", "tabbtn-bin":"binary", "tabbtn-upd":"update", "tabbtn-dns":"dns", "tabbtn-certificates":"certificates"};
 		if (deviceTabs[tab.id]) {
 			var url = new URL(window.location.href);
 			url.searchParams.set("tab", deviceTabs[tab.id]);
@@ -385,7 +385,7 @@
 		}
 	}
 	document.addEventListener("DOMContentLoaded", function () {
-		var tabs = {snapshots:"tabbtn-snap", binary:"tabbtn-bin", update:"tabbtn-upd", dns:"tabbtn-dns"};
+		var tabs = {snapshots:"tabbtn-snap", binary:"tabbtn-bin", update:"tabbtn-upd", dns:"tabbtn-dns", certificates:"tabbtn-certificates"};
 		var id = tabs[new URL(window.location.href).searchParams.get("tab")];
 		var tab = id && document.getElementById(id);
 		if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();

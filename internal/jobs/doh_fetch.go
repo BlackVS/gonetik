@@ -104,21 +104,22 @@ func (e *Engine) CheckDeviceDNS(ctx context.Context, dev domain.Device) (DoHRepo
 	if err != nil {
 		return r, err
 	}
-	r.Settings = append(r.Settings, e.checkDoHEndpoint(ctx, dev.ID)...)
+	r.Settings = append(r.Settings, e.checkDoHEndpoint(ctx, dev.ID, &r)...)
 	return r, nil
 }
 
 // Check after the inventory read. Use the same pinned-session and destination
 // policy as repair, without opening Safe Mode or writing to the router.
-func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64) (rows []DoHRow) {
+func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHReport) (rows []DoHRow) {
 	err := e.withDoH(ctx, id, func(ctx context.Context, t dohTarget) error {
-		rows = append(rows, t.resolverCheck(ctx))
+		resolver := t.resolverCheck(ctx)
+		rows = append(rows, resolver)
 		s, err := t.state(ctx)
 		if err != nil {
 			return err
 		}
 		if s.raw == "" {
-			rows = append(rows, DoHRow{"Router Fetch", "Skipped because global DoH is not configured.", false})
+			rows = append(rows, DoHRow{"Router Fetch", "Skipped because global DoH is not configured.", dnsSkipped})
 			return nil
 		}
 
@@ -127,28 +128,46 @@ func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64) (rows []DoHRow)
 			return err
 		}
 		if len(private) > 0 {
-			rows = append(rows, DoHRow{"Provider name", "Skipped to avoid sending an internal provider name to a bootstrap server.", false})
+			rows = append(rows, DoHRow{"Provider name", "Skipped to avoid sending an internal provider name to a bootstrap server.", dnsSkipped})
 		} else {
 			rows = append(rows, t.bootstrapCheck(ctx, s.host))
 		}
+		var chain DoHChain
+		var dnsTrusted bool
 		roots, err := probeDoH(ctx, ep)
 		if err != nil {
-			rows = append(rows, DoHRow{"Gonetik TLS", errProbe.Error(), true})
+			rows = append(rows, DoHRow{"Gonetik TLS", errProbe.Error(), dnsFailed})
 		} else {
-			chain := roots.describe(ctx, t, s.host, s.enabled)
-			rows = append(rows, DoHRow{"Gonetik TLS", s.host + " · Verified chain · SHA-256 " + chain.SHA256, false}, DoHRow{"Router CA", chain.Trust, chain.Trust == dohReview || !t.dnsTrust(ctx, chain)})
+			chain = roots.describe(ctx, t, s.host, s.enabled)
+			dnsTrusted = t.dnsTrust(ctx, chain)
+			status := dnsInfo
+			if !dnsTrusted {
+				status = dnsWarning
+			}
+			rows = append(rows, DoHRow{"Gonetik TLS", s.host + " · Verified chain · SHA-256 " + chain.SHA256, dnsPassed}, DoHRow{"Router CA", chain.Trust, status})
 		}
-		if err := t.fetch(ctx, s.raw); err != nil {
-			return err
+		fetchErr := t.fetch(ctx, s.raw)
+		report.advise(chain, s.enabled, dnsTrusted, fetchErr, resolver.Status)
+		if roots.single != nil && len(roots.single.Raw) > 2450 && report.RepairPreview {
+			report.RepairPreview = false
+			report.Advice = "This CA exceeds the router import size limit. Review the certificate on the router and run Check DNS again."
 		}
-		rows = append(rows, DoHRow{"Router Fetch", "Verified HTTPS and received a DoH answer for example.com.", false})
+		if fetchErr != nil {
+			status := dnsFailed
+			if fetchErr == errURL {
+				status = dnsWarning
+			}
+			rows = append(rows, DoHRow{"Router Fetch", fetchErr.Error(), status})
+			return nil
+		}
+		rows = append(rows, DoHRow{"Router Fetch", "Verified HTTPS and received a DoH answer for example.com.", dnsPassed})
 		return nil
 	})
 	if err != nil {
 		if len(rows) == 0 {
-			rows = append(rows, DoHRow{"Router DNS", "Not tested. Check the router connection and SSH identity.", true})
+			rows = append(rows, DoHRow{"Router DNS", "Not tested. Check the router connection and SSH identity.", dnsWarning})
 		}
-		return append(rows, DoHRow{"Router Fetch", err.Error(), true})
+		return append(rows, DoHRow{"Router Fetch", err.Error(), dnsWarning})
 	}
 	return rows
 }
@@ -167,11 +186,11 @@ func (t dohTarget) tryResolver(ctx context.Context) (DoHRow, bool) {
 		}
 		v := t.read(ctx, `:put [:resolve domain-name="`+name+`" type=ipv4]`)
 		if addr, err := netip.ParseAddr(v); err == nil && addr.Is4() && publicDoH(addr) {
-			return DoHRow{label, "Router DNS answered for " + name + ". This does not identify the upstream server.", false}, true
+			return DoHRow{label, "Router DNS answered for " + name + ". This does not identify the upstream server.", dnsPassed}, true
 		}
-		return DoHRow{label, "No usable public IPv4 answer for " + name + ". Check DNS connectivity, local rules and provider diagnostics.", true}, true
+		return DoHRow{label, "No usable public IPv4 answer for " + name + ". Check DNS connectivity, local rules and provider diagnostics.", dnsFailed}, true
 	}
-	return DoHRow{label, "No fresh test available. Names are cached or the cache cannot be read. Retry later.", true}, false
+	return DoHRow{label, "No fresh test available. Names are cached or the cache cannot be read. Retry later.", dnsWarning}, false
 }
 
 // Query only the first server already configured on the router, for the
@@ -179,14 +198,44 @@ func (t dohTarget) tryResolver(ctx context.Context) (DoHRow, bool) {
 func (t dohTarget) bootstrapCheck(ctx context.Context, host string) DoHRow {
 	const label = "Provider name"
 	if parsed, err := dohHost("https://" + host + "/dns-query"); err != nil || parsed != host {
-		return DoHRow{label, "Unsupported provider name.", true}
+		return DoHRow{label, "Unsupported provider name.", dnsWarning}
 	}
 	v := t.read(ctx, `:local servers [/ip dns get servers]; :if ([:len $servers]=0) do={:set servers [/ip dns get dynamic-servers]}; :if ([:len $servers]>0) do={:put [:resolve domain-name="`+host+`" type=ipv4 server=[:pick $servers 0]]} else={:put "none"}`)
 	if v == "none" {
-		return DoHRow{label, "No bootstrap server. Check for a static address for the DoH hostname.", true}
+		return DoHRow{label, "No bootstrap server. Check for a static address for the DoH hostname.", dnsWarning}
 	}
 	if a, err := netip.ParseAddr(v); err == nil && a.Is4() && publicDoH(a) {
-		return DoHRow{label, "The first configured DNS server resolved the provider hostname.", false}
+		return DoHRow{label, "The first configured DNS server resolved the provider hostname.", dnsPassed}
 	}
-	return DoHRow{label, "Could not resolve the provider through the first configured DNS server. Check bootstrap DNS or static records.", true}
+	return DoHRow{label, "Could not resolve the provider through the first configured DNS server. Check bootstrap DNS or static records.", dnsFailed}
+}
+
+// Advice is informational. Repair always repeats the live checks before
+// presenting a plan and again before applying a confirmed change.
+func (r *DoHReport) advise(chain DoHChain, enabled, dnsTrusted bool, fetchErr error, resolver DNSStatus) {
+	switch {
+	case fetchErr == errFetchCA:
+		r.Advice = "Router Fetch cannot verify the provider certificate. "
+		if resolver == dnsPassed {
+			r.Advice = "Router DNS answered, but Router Fetch cannot verify the provider certificate. "
+		}
+		switch {
+		case enabled && resolver != dnsFailed:
+			r.Advice += "Check Fetch access to trusted CAs on the router. Keep DNS verification enabled and run Check DNS again."
+		case chain.Candidate != "" || chain.Trust == dohMissing:
+			r.RepairPreview = true
+			r.Advice += "Gonetik verified a root CA that may restore trust on the router."
+		case chain.Multiple:
+			r.Advice += "No single CA can be selected for import. Check DNS and Fetch trust on the router, then run Check DNS again."
+		default:
+			r.Advice += "Check the provider chain and CA permissions for DNS and Fetch on the router, then run Check DNS again."
+		}
+	case fetchErr != nil:
+		r.Advice = fetchErr.Error()
+	case !enabled && dnsTrusted:
+		r.Advice = "Router Fetch verified the provider. RouterOS is still skipping certificate verification for DNS."
+		r.RepairPreview = true
+	case !enabled:
+		r.Advice = "Fetch passed, but DNS trust is unclear. Check the router’s DNS trust settings before enabling verification."
+	}
 }

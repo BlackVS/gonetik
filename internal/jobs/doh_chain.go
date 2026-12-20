@@ -33,18 +33,20 @@ func dohHash(v any) string        { b, _ := json.Marshal(v); return fingerprint(
 var errProbe = errors.New("Cannot verify the TLS chain from Gonetik. Check connectivity, time, server name and system trust. No router changes.")
 var errState = errors.New("Cannot verify current router settings. Check SSH identity, permissions and clock, then try again.")
 
-// Only a single self-verified anchor can supply bytes for an import.
-// Alternate system paths attest TLS but cannot select a CA for RouterOS.
+// Keep every verified root ID for confirmation, even when one shorter
+// path can supply a candidate for an isolated trust check.
 type dohRoots struct {
 	single       *x509.Certificate
 	alternatives []string
+	preferred    *x509.Certificate
 }
 type dohProbe func(context.Context, dohEndpoint) (dohRoots, error)
 
 // Input is exclusively the hostname-verified TLS connection's VerifiedChains.
 func verifiedRoots(chains [][]*x509.Certificate) (dohRoots, error) {
 	var ids []string
-	var root *x509.Certificate
+	var root, preferred *x509.Certificate
+	shortest := 0
 	for _, chain := range chains {
 		if len(chain) < 2 {
 			return dohRoots{}, errProbe
@@ -52,6 +54,13 @@ func verifiedRoots(chains [][]*x509.Certificate) (dohRoots, error) {
 		root = chain[len(chain)-1]
 		if root == nil || !root.IsCA || len(root.Raw) == 0 {
 			return dohRoots{}, errProbe
+		}
+		// A cross-signed route may reach another root through extra intermediates.
+		// Prefer the shortest verified path only if its anchor is unambiguous.
+		if shortest == 0 || len(chain) < shortest {
+			shortest, preferred = len(chain), root
+		} else if len(chain) == shortest && preferred != nil && !preferred.Equal(root) {
+			preferred = nil
 		}
 		id := fingerprint(root.Raw)
 		if !slices.Contains(ids, id) {
@@ -63,7 +72,10 @@ func verifiedRoots(chains [][]*x509.Certificate) (dohRoots, error) {
 	}
 	if len(ids) > 1 {
 		slices.Sort(ids)
-		return dohRoots{alternatives: ids}, nil
+		if preferred != nil && (len(preferred.Raw) > 2450 || preferred.CheckSignatureFrom(preferred) != nil || string(preferred.RawIssuer) != string(preferred.RawSubject)) {
+			preferred = nil
+		}
+		return dohRoots{alternatives: ids, preferred: preferred}, nil
 	}
 	if root == nil || root.CheckSignatureFrom(root) != nil || string(root.RawIssuer) != string(root.RawSubject) {
 		return dohRoots{}, errProbe
@@ -80,9 +92,13 @@ func (r dohRoots) describe(ctx context.Context, t dohTarget, host string, on boo
 	}
 	result.Multiple = true
 	result.SHA256 = strings.Join(r.alternatives, " / ")
-	result.Trust = "Multiple verified roots. Only existing router trust will be used. No CA will be imported."
+	result.Trust = "Multiple verified roots."
+	allMissing := true
 	for i, id := range r.alternatives {
 		scope := t.trust(ctx, id)
+		if scope != dohMissing {
+			allMissing = false
+		}
 		switch scope {
 		case dohBoth:
 			scope = "DNS and Fetch"
@@ -98,23 +114,66 @@ func (r dohRoots) describe(ctx context.Context, t dohTarget, host string, on boo
 		}
 		result.Trust += fmt.Sprintf(" Root %d: %s.", i+1, scope)
 	}
+	if allMissing && r.preferred != nil {
+		result.Candidate = fingerprint(r.preferred.Raw)
+		result.Trust += " One root has the shortest verified chain."
+	} else {
+		result.Trust += " Only existing router trust will be used. No CA will be imported."
+	}
 	return result
 }
 
 func probeDoH(ctx context.Context, p dohEndpoint) (dohRoots, error) {
+	state, err := verifiedDoHConnection(ctx, p)
+	if err != nil {
+		return dohRoots{}, err
+	}
+	return peerRoots(p.host, state)
+}
+
+func verifiedDoHConnection(ctx context.Context, p dohEndpoint) (tls.ConnectionState, error) {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	d := tls.Dialer{Config: &tls.Config{ServerName: p.host, MinVersion: tls.VersionTLS12}}
 	c, err := d.DialContext(ctx, "tcp4", p.ip+":443")
 	if err != nil {
-		return dohRoots{}, errProbe
+		return tls.ConnectionState{}, errProbe
 	}
 	defer c.Close()
-	return verifiedRoots(c.(*tls.Conn).ConnectionState().VerifiedChains)
+	return c.(*tls.Conn).ConnectionState(), nil
+}
+
+// Narrow system-verified paths to a single trust anchor using only the
+// intermediates sent on this connection. Never promote a peer-supplied CA.
+func peerRoots(host string, state tls.ConnectionState) (dohRoots, error) {
+	roots, err := verifiedRoots(state.VerifiedChains)
+	if err != nil || host == "" || len(state.PeerCertificates) == 0 {
+		return dohRoots{}, errProbe
+	}
+	anchor := roots.single
+	if anchor == nil {
+		anchor = roots.preferred
+	}
+	if anchor == nil {
+		return roots, nil
+	}
+	opts := x509.VerifyOptions{DNSName: host, Roots: x509.NewCertPool(), Intermediates: x509.NewCertPool()}
+	opts.Roots.AddCert(anchor)
+	for _, cert := range state.PeerCertificates[1:] {
+		opts.Intermediates.AddCert(cert)
+	}
+	if _, err := state.PeerCertificates[0].Verify(opts); err != nil {
+		if roots.single != nil {
+			return dohRoots{}, errProbe
+		}
+		roots.preferred = nil
+	}
+	return roots, nil
 }
 
 type DoHChain struct {
 	Host, SHA256, Trust string
+	Candidate           string
 	Enabled, Multiple   bool
 }
 type dohTarget struct {

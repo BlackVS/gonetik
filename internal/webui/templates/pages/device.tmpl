@@ -6,7 +6,7 @@
 	<a href="/ui/devices" class="btn">← Devices</a>
 </div>
 
-<div id="ssh-identity-status" hx-get="/ui/devices/{{$d.ID}}{{if .Data.UpdateTab}}?tab=update{{else if .Data.BinaryTab}}?tab=binary{{else if .Data.DNSTab}}?tab=dns{{end}}" hx-select="#ssh-identity-status" hx-target="this" hx-swap="outerHTML" hx-trigger="sse:device.status, sse:lagged">
+<div id="ssh-identity-status" hx-get="/ui/devices/{{$d.ID}}{{if .Data.UpdateTab}}?tab=update{{else if .Data.BinaryTab}}?tab=binary{{else if .Data.DNSTab}}?tab=dns{{else if .Data.CertificateTab}}?tab=certificates{{end}}" hx-select="#ssh-identity-status" hx-target="this" hx-swap="outerHTML" hx-trigger="sse:device.status, sse:lagged">
 {{with .Data.SSHIdentity}}
 <section class="banner banner-error ssh-identity-warning" id="ssh-identity-warning" aria-labelledby="ssh-identity-title">
 <h2 id="ssh-identity-title">SSH identity changed</h2>
@@ -20,7 +20,7 @@
 {{if $admin}}
 <form method="post" action="/ui/devices/{{$d.ID}}/trust-hostkey" hx-post="/ui/devices/{{$d.ID}}/trust-hostkey" hx-target="#modal" hx-select="unset" hx-swap="innerHTML" hx-disabled-elt="find button">
 <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="candidate" value="{{.Token}}">
-<input type="hidden" name="tab" value="{{if $.Data.UpdateTab}}update{{else if $.Data.BinaryTab}}binary{{else if $.Data.DNSTab}}dns{{end}}">
+<input type="hidden" name="tab" value="{{if $.Data.UpdateTab}}update{{else if $.Data.BinaryTab}}binary{{else if $.Data.DNSTab}}dns{{else if $.Data.CertificateTab}}certificates{{end}}">
 <button class="btn" type="submit">Review and trust replacement key</button>
 </form>
 {{else}}<p>Ask an administrator to verify the router identity and review this replacement key.</p>{{end}}
@@ -66,18 +66,35 @@
 
 	<section class="device-data">
 		<div class="tabs" role="tablist" aria-label="Device data">
-			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
+			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
 			<button class="tab{{if .Data.BinaryTab}} active{{end}}" id="tabbtn-bin" role="tab" aria-selected="{{.Data.BinaryTab}}"{{if not .Data.BinaryTab}} tabindex="-1"{{end}} aria-controls="tab-bin">Binary backups</button>
 			<button class="tab{{if .Data.UpdateTab}} active{{end}}" id="tabbtn-upd" role="tab" aria-selected="{{.Data.UpdateTab}}" tabindex="{{if .Data.UpdateTab}}0{{else}}-1{{end}}" aria-controls="tab-upd" hx-get="/ui/devices/{{$d.ID}}/update-fragment" hx-target="#tab-upd" hx-swap="innerHTML">Update</button>
-{{if $admin}}<button class="tab{{if .Data.DNSTab}} active{{end}}" id="tabbtn-dns" role="tab" aria-selected="{{.Data.DNSTab}}" tabindex="{{if .Data.DNSTab}}0{{else}}-1{{end}}" aria-controls="tab-dns">DNS</button>{{end}}
+{{if $admin}}<button class="tab{{if .Data.DNSTab}} active{{end}}" id="tabbtn-dns" role="tab" aria-selected="{{.Data.DNSTab}}" tabindex="{{if .Data.DNSTab}}0{{else}}-1{{end}}" aria-controls="tab-dns">DNS</button>
+{{if hasCapability "configuration.changes"}}<button class="tab{{if .Data.CertificateTab}} active{{end}}" id="tabbtn-certificates" role="tab" aria-selected="{{.Data.CertificateTab}}" tabindex="{{if .Data.CertificateTab}}0{{else}}-1{{end}}" aria-controls="tab-certificates">Certificates</button>{{end}}{{end}}
 		</div>
 
 		{{if $admin}}
+{{if hasCapability "configuration.changes"}}
+<div id="tab-certificates" class="tabpane{{if not .Data.CertificateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-certificates">
+	<div class="btn-row">
+		<h2>Router certificates</h2>
+		<form method="post" action="/ui/devices/{{$d.ID}}/certificates" hx-post="/ui/devices/{{$d.ID}}/certificates" hx-target="#router-cert-results" hx-disabled-elt="find button">
+			<input type="hidden" name="csrf" value="{{$csrf}}">
+			<button class="btn" id="read-router-certs">Read certificates</button>
+		</form>
+	</div>
+	<div id="router-cert-results" aria-live="polite"><p class="muted">Read current certificates and service references from the router. If global DoH is configured, Gonetik also checks its TLS chain. No settings change.</p></div>
+</div>
+{{end}}
 <div id="tab-dns" class="tabpane{{if not .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-dns">
 <h2>DNS and DNS over HTTPS</h2>
 <p class="muted">Test normal router DNS and check public provider names through the first configured or dynamic DNS server. If DoH is configured, Router Fetch sends a test query for example.com to the configured provider over HTTPS. Settings stay unchanged.</p>
 <div class="btn-row">
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="check-doh">Check DNS</button></form>
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button" class="btn-row" hx-on::before-request="this.reset()">
+				<input type="hidden" name="csrf" value="{{$csrf}}">
+				{{if hasCapability "configuration.changes"}}<label class="check"><input type="checkbox" name="flush" value="1" autocomplete="off"> Flush DNS cache</label>{{end}}
+				<button class="btn" id="check-doh">Check DNS</button>
+			</form>
 			{{if hasCapability "configuration.changes"}}
 			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DNS</button></form>
 			{{end}}
@@ -110,7 +127,7 @@
 <div id="doh-result" aria-live="polite"></div>
 </div>
 {{end}}
-<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
+<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
 			hx-get="/ui/devices/{{$d.ID}}/snapshots-fragment" hx-trigger="sse:snapshot.created" hx-swap="innerHTML">
 			{{template "snapshots-table" .}}
 		</div>
@@ -258,12 +275,15 @@
 {{end}}
 
 {{define "doh-error"}}<p class="banner banner-error" role="alert">{{.Data}}</p>{{end}}
+{{define "dns-status"}}<span class="pill {{if eq . "Passed"}}pill-ok{{else if eq . "Failed"}}pill-bad{{else if eq . "Warning"}}pill-busy{{else}}pill-idle{{end}}">{{.}}</span>{{end}}
 {{define "doh-report"}}
-<h3>{{if .Data.Review}}Review DNS results{{else}}DNS checks passed{{end}}</h3>
+<h3>DNS checks {{template "dns-status" .Data.Status}}</h3>
+{{if .Data.Advice}}<p>{{.Data.Advice}}</p>{{end}}
+{{if .Data.RepairPreview}}<p>{{if hasCapability "configuration.changes"}}Select <strong>Repair DNS</strong> above to preview the change. Review the proposed fix before confirming, then run <strong>Check DNS</strong> again.{{else}}Check CA trust for DNS and Fetch on the router, enable certificate verification once trusted, then run <strong>Check DNS</strong> again.{{end}}</p>{{end}}
 <p class="muted">Read from the router at {{fmtTime .Data.CheckedAt}}. Fetch tests the endpoint directly. RouterOS DNS can have different CA permissions.</p>
 <table class="kv"><tbody>
 {{range .Data.Settings}}
-<tr><td>{{.Label}}</td><td>{{if .Warning}}<span class="pill pill-busy">Review</span> {{end}}{{.Detail}}</td></tr>
+<tr><td>{{.Label}}</td><td>{{template "dns-status" .Status}} {{.Detail}}</td></tr>
 {{end}}
 </tbody></table>
 <details><summary>Router log history</summary>

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BlackVS/gonetik/internal/domain"
 	"github.com/BlackVS/gonetik/internal/fleet"
+	"github.com/BlackVS/gonetik/internal/jobs"
 
 	"github.com/BlackVS/gonetik/internal/store/sqlite"
 )
@@ -96,17 +97,18 @@ func sortLinks(current string, desc bool) map[string]sortLink {
 type deviceDetail struct {
 	SSHIdentity *sqlite.SSHIdentityChange
 	updateTabData
-	UpdateTab bool
-	BinaryTab bool
-	DNSTab    bool
-	Groups    []sqlite.DeviceGroup
-	GroupIDs  map[int64]bool
-	Device    domain.Device
-	Snaps     []domain.ConfigSnapshot
-	Backups   []domain.BinaryBackup
-	WG        []wgIfaceView
-	HasKey    bool // engine holds the master key (restore/WG possible)
-	SnapPrev  map[int64]int64
+	UpdateTab      bool
+	BinaryTab      bool
+	DNSTab         bool
+	CertificateTab bool
+	Groups         []sqlite.DeviceGroup
+	GroupIDs       map[int64]bool
+	Device         domain.Device
+	Snaps          []domain.ConfigSnapshot
+	Backups        []domain.BinaryBackup
+	WG             []wgIfaceView
+	HasKey         bool // engine holds the master key (restore/WG possible)
+	SnapPrev       map[int64]int64
 }
 
 type wgIfaceView struct {
@@ -135,6 +137,7 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusInternalServerError, "cannot read SSH identity evidence")
 		return
 	}
+	dd.CertificateTab = r.URL.Query().Get("tab") == "certificates" && session(r).IsAdmin() && hasCapability("configuration.changes")
 	dd.DNSTab = r.URL.Query().Get("tab") == "dns" && session(r).IsAdmin()
 	dd.BinaryTab = r.URL.Query().Get("tab") == "binary"
 	dd.UpdateTab = r.URL.Query().Get("tab") == "update"
@@ -372,11 +375,23 @@ func (u *ui) deviceDoHCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if err := r.ParseForm(); err != nil {
+		u.fail(w, r, 400, "Invalid DNS request.")
+		return
+	}
+	if len(r.PostForm["flush"]) > 0 || len(r.PostForm["intent"]) > 0 {
+		u.deviceDNSFlush(w, r, dev)
+		return
+	}
 	report, err := u.Engine.CheckDeviceDNS(r.Context(), dev)
+	u.renderDNSResult(w, r, report, err)
+}
+
+func (u *ui) renderDNSResult(w http.ResponseWriter, r *http.Request, report jobs.DoHReport, err error) {
+	w.Header().Set("HX-Retarget", "#doh-result")
 	if err != nil {
 		// Replace a previous successful check rather than leave stale results visible.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("HX-Retarget", "#doh-result")
 		w.WriteHeader(http.StatusBadGateway)
 		u.renderPageBlock(w, "device", "doh-error", u.newPage(r, "DoH", err.Error()))
 		return
@@ -449,7 +464,7 @@ func (u *ui) deviceTrustHostKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := fmt.Sprintf("/ui/devices/%d", id)
-	if tab := vals.Get("tab"); tab == "update" || tab == "binary" || tab == "dns" {
+	if tab := vals.Get("tab"); tab == "update" || tab == "binary" || tab == "dns" || (tab == "certificates" && hasCapability("configuration.changes")) {
 		path += "?tab=" + tab
 	}
 	u.flashRedirect(w, r, path, "Replacement SSH key trusted. Run Refresh device facts to verify connectivity; failed operations have not been retried.")

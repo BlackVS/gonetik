@@ -26,23 +26,41 @@ const (
 	logTLS         = `:put [:len [/log find where topics~"dns" and message~"DoH.*(SSL|ssl|TLS|tls)"]]`
 )
 
+type DNSStatus string
+
+const (
+	dnsPassed  DNSStatus = "Passed"
+	dnsFailed  DNSStatus = "Failed"
+	dnsWarning DNSStatus = "Warning"
+	dnsInfo    DNSStatus = "Info"
+	dnsSkipped DNSStatus = "Skipped"
+)
+
 type DoHRow struct {
 	Label, Detail string
-	Warning       bool
+	Status        DNSStatus
 }
+
+func (r DoHRow) Warning() bool { return r.Status == dnsWarning || r.Status == dnsFailed }
 
 type DoHReport struct {
 	CheckedAt         time.Time
 	Settings, History []DoHRow
+	Advice            string
+	RepairPreview     bool
 }
 
-func (r DoHReport) Review() bool {
+func (r DoHReport) Status() DNSStatus {
+	status := dnsPassed
 	for _, row := range r.Settings {
-		if row.Warning {
-			return true
+		if row.Status == dnsFailed {
+			return dnsFailed
+		}
+		if row.Warning() {
+			status = dnsWarning
 		}
 	}
-	return false
+	return status
 }
 
 // CheckDoH runs on demand. Keep these observations separate from device status
@@ -78,62 +96,74 @@ func readDoH(ctx context.Context, s driver.Session) (DoHReport, error) {
 		return strings.TrimSpace(raw)
 	}
 	var report DoHReport
-	add := func(label, detail string, warn bool) {
-		report.Settings = append(report.Settings, DoHRow{label, detail, warn})
+	add := func(label, detail string, status DNSStatus) {
+		report.Settings = append(report.Settings, DoHRow{label, detail, status})
 	}
 	fields := strings.Split(read(globalDoH), ":")
 	if len(fields) != 4 || dohCount(fields[0]) < 0 {
 		return DoHReport{}, errors.New("Cannot read DNS settings. Check router connectivity, RouterOS support and read permissions.")
 	}
 	if fields[0] == "0" {
-		add("Global DoH", "Not configured", false)
+		add("Global DoH", "Not configured", dnsInfo)
 	} else {
 		name := map[string]string{"cloudflare": "Cloudflare", "google": "Google", "quad9": "Quad9", "other": "Other endpoint"}[read(globalProvider)]
 		if name == "" {
 			name = "Configured · provider unknown"
 		}
-		add("Global DoH", name, false)
+		add("Global DoH", name, dnsInfo)
 		switch fields[1] {
 		case "true", "yes":
-			add("Verify certificate", "Enabled", false)
+			add("Verify certificate", "Enabled", dnsPassed)
 		case "false", "no":
-			add("Verify certificate", "Disabled. Check CA trust before enabling verification.", true)
+			add("Verify certificate", "Disabled. RouterOS is not checking the DoH server certificate.", dnsWarning)
 		default:
-			add("Verify certificate", "Unknown. Inspect verify-doh-cert on the router.", true)
+			add("Verify certificate", "Unknown. Inspect verify-doh-cert on the router.", dnsWarning)
 		}
 	}
 	static, dynamic := dohCount(fields[2]), dohCount(fields[3])
 	switch {
 	case static < 0 || dynamic < 0:
-		add("Bootstrap DNS", "Server counts unavailable", true)
+		add("Bootstrap DNS", "Server counts unavailable", dnsWarning)
 	case static == 0 && dynamic == 0:
-		add("Bootstrap DNS", "No DNS servers listed. A hostname may need a static DNS entry.", true)
+		add("Bootstrap DNS", "No DNS servers listed. A hostname may need a static DNS entry.", dnsWarning)
 	default:
-		add("Bootstrap DNS", fmt.Sprintf("%d configured, %d dynamic.", static, dynamic), false)
+		add("Bootstrap DNS", fmt.Sprintf("%d configured, %d dynamic.", static, dynamic), dnsInfo)
 	}
 	detail, warn := dohForwarders(read(forwarderDoH))
-	add("Forwarders", detail, warn)
+	if warn {
+		add("Forwarders", detail, dnsWarning)
+	} else {
+		add("Forwarders", detail, dnsInfo)
+	}
 	scope := read(builtinTrust)
 	if scope == "default" {
 		scope = read(defaultTrust)
 	}
 	switch {
 	case !validDoHScope(scope):
-		add("Built-in CA trust", "DNS scope unavailable", true)
+		add("Built-in CA trust", "DNS and Fetch scope unavailable", dnsWarning)
 	case strings.Contains(";"+scope+";", ";dns;") || scope == "all":
-		add("Built-in CA trust", "Includes DNS.", false)
+		if scope == "all" || strings.Contains(";"+scope+";", ";fetch;") {
+			add("Built-in CA trust", "Includes DNS and Fetch.", dnsInfo)
+		} else {
+			add("Built-in CA trust", "Includes DNS. Fetch is not listed. Imported certificates may still provide trust.", dnsInfo)
+		}
 	default:
-		add("Built-in CA trust", "DNS not listed. Imported certificates may still provide trust.", true)
+		detail := "DNS not listed. Fetch not listed."
+		if strings.Contains(";"+scope+";", ";fetch;") {
+			detail = "DNS not listed. Includes Fetch."
+		}
+		add("Built-in CA trust", detail+" Imported certificates may still provide trust.", dnsWarning)
 	}
 	ns, err := strconv.ParseInt(read(routerTime), 10, 64)
 	if err != nil || ns <= 0 {
-		add("Router clock", "Unavailable", true)
+		add("Router clock", "Unavailable", dnsWarning)
 	} else {
 		offset := time.Unix(0, ns).Sub(time.Now()).Round(time.Second)
 		if offset > 5*time.Minute || offset < -5*time.Minute {
-			add("Router clock", fmt.Sprintf("Offset from Gonetik %s. Check time sync on both systems before diagnosing certificate validity.", offset), true)
+			add("Router clock", fmt.Sprintf("Offset from Gonetik %s. Check time sync on both systems before diagnosing certificate validity.", offset), dnsWarning)
 		} else {
-			add("Router clock", fmt.Sprintf("Offset from Gonetik %s", offset), false)
+			add("Router clock", fmt.Sprintf("Offset from Gonetik %s", offset), dnsPassed)
 		}
 	}
 	for _, item := range []struct{ label, cmd string }{{"Missing trusted CA", logCA}, {"Resolver lookup errors", logBootstrap}, {"TLS errors (includes CA errors)", logTLS}} {
@@ -142,7 +172,7 @@ func readDoH(ctx context.Context, s driver.Session) (DoHReport, error) {
 		if n >= 0 {
 			value = strconv.Itoa(n)
 		}
-		report.History = append(report.History, DoHRow{item.label, value, false})
+		report.History = append(report.History, DoHRow{item.label, value, dnsInfo})
 	}
 	if ctx.Err() != nil {
 		return DoHReport{}, errors.New("DoH check interrupted. Try again.")

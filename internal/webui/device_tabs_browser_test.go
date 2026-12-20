@@ -41,6 +41,18 @@ func TestBrowserDeviceTabs(t *testing.T) {
 			if err := chromedp.Run(ctx,
 				chromedp.Focus(`#tabbtn-snap`, chromedp.ByQuery),
 				chromedp.KeyEvent(kb.End),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if hasCapability("configuration.changes") {
+				if err := chromedp.Run(ctx,
+					chromedp.Poll(`document.activeElement.id==='tabbtn-certificates' && !document.querySelector('#tab-certificates').classList.contains('hidden') && location.search.includes('tab=certificates')`, nil),
+					chromedp.KeyEvent(kb.ArrowLeft),
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := chromedp.Run(ctx,
 				chromedp.Poll(`document.activeElement.id==='tabbtn-dns' && !document.querySelector('#tab-dns').classList.contains('hidden') && location.search.includes('tab=dns')`, nil),
 				chromedp.KeyEvent(kb.ArrowLeft),
 				chromedp.Poll(`document.querySelector('#tab-upd').textContent.includes('Check now')`, nil),

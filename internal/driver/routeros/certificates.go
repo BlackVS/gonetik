@@ -31,38 +31,8 @@ var _ driver.CertificateInspector = (*session)(nil)
 // Unlike Runner.Run, this bounds output while receiving it and never logs raw
 // RouterOS diagnostics. Availability/encoding on real versions needs lab evidence.
 func (s *session) Certificates(ctx context.Context) ([]driver.Certificate, error) {
-	if s.client == nil {
-		return nil, driver.ErrCertificateUnknown
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	conn, err := s.client.DialSSH(ctx)
-	if err != nil {
-		return nil, driver.ErrCertificateUnknown
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	ch, err := conn.NewSession()
-	if err != nil {
-		return nil, driver.ErrCertificateUnknown
-	}
-	defer ch.Close()
-	out := &certificateBuffer{cancel: cancel}
-	ch.Stdout, ch.Stderr = out, out
-	done := make(chan error, 1)
-	go func() { done <- ch.Run(certificateCommand) }()
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		conn.Close()
-		<-done
-		return nil, driver.ErrCertificateUnknown
-	}
-	if out.exceeded {
-		return nil, driver.ErrCertificateUnknown
-	}
-	items, parseErr := parseCertificates(out.String())
+	raw, err := s.certificateOutput(ctx, certificateCommand)
+	items, parseErr := parseCertificates(raw)
 	if err != nil {
 		// RouterOS may set a failing SSH exit status for a readable diagnostic.
 		// Classify that static outcome, but never accept a list after exec failure.
@@ -228,4 +198,40 @@ func certificateObject(d *json.Decoder) (map[string]json.RawMessage, error) {
 	}
 	_, err := d.Token()
 	return fields, err
+}
+
+// Keep certificate reads bounded even on an interrupted SSH channel.
+func (s *session) certificateOutput(ctx context.Context, command string) (string, error) {
+	if s.client == nil {
+		return "", driver.ErrCertificateUnknown
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	conn, err := s.client.DialSSH(ctx)
+	if err != nil {
+		return "", driver.ErrCertificateUnknown
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	ch, err := conn.NewSession()
+	if err != nil {
+		return "", driver.ErrCertificateUnknown
+	}
+	defer ch.Close()
+	out := &certificateBuffer{cancel: cancel}
+	ch.Stdout, ch.Stderr = out, out
+	done := make(chan error, 1)
+	go func() { done <- ch.Run(command) }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		conn.Close()
+		<-done
+		return "", driver.ErrCertificateUnknown
+	}
+	if out.exceeded {
+		return "", driver.ErrCertificateUnknown
+	}
+	return out.String(), err
 }
