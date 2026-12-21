@@ -82,6 +82,13 @@ func testEngine(t *testing.T, d Dialer, n notify.Notifier) (*Engine, *sqlite.Sto
 const exportV1 = "/ip pool\nadd name=a ranges=10.0.0.1-10.0.0.9\n"
 const exportV2 = "/ip pool\nadd name=a ranges=10.0.0.1-10.0.0.99\n"
 
+func TestForwarderScheduleEdition(t *testing.T) {
+	e, _ := testEngine(t, nil, nil)
+	_, registered := e.tasks[domain.JobDNSForwarders]
+	if registered != (DNSProbeLimit > 1) || (e.CheckJobCapability(domain.JobDNSForwarders) == nil) != registered {
+		t.Fatal("inconsistent DNS scheduling support")
+	}
+}
 func TestBackupFirstChangedUnchanged(t *testing.T) {
 	fs := &fakeSession{export: exportV1, version: "7.23.1"}
 	cap := &captureNotify{}

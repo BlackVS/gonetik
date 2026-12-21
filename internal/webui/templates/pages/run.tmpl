@@ -13,6 +13,12 @@
 {{if and (eq .Data.Run.State "queued") (not .Data.Run.NextAttempt.IsZero)}}<tr><td>Next retry</td><td>{{.Data.Run.NextAttempt.Format "2006-01-02 15:04:05 Z07:00"}}</td></tr>{{end}}
 </table>
 </div>
+{{if eq .Data.Run.Kind "dns_forwarders"}}
+<h2>DNS comparison</h2>
+{{if .Data.Run.Output}}<pre class="conf run-error">{{.Data.Run.Output}}</pre>{{end}}
+<p>Member numbers follow the approved order. A completed comparison can include warnings.</p>
+<a href="/ui/devices/{{.Data.Run.DeviceID}}?tab=dns#forwarder-check">Review DNS settings</a>
+{{end}}
 {{if or (eq .Data.Run.Kind "security_check") (eq .Data.Run.Kind "security_refresh")}}
 <h2>Security check result</h2>
 {{if .Data.Run.Output}}<pre class="conf run-error">{{.Data.Run.Output}}</pre>{{else}}<p>No completed result yet.</p>{{end}}

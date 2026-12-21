@@ -177,8 +177,9 @@ type DoHChain struct {
 	Enabled, Multiple   bool
 }
 type dohTarget struct {
-	binding      string
-	privateHosts []string
+	binding        string
+	forwardBinding string
+	privateHosts   []string
 	driver.Session
 }
 
@@ -207,7 +208,7 @@ func (e *Engine) withDoH(ctx context.Context, id int64, fn func(context.Context,
 		return errState
 	}
 	defer s.Close()
-	return fn(ctx, dohTarget{binding: dohHash([]any{id, dev.InstanceID, dev.Address, dev.Port, pin}), Session: s, privateHosts: e.DoHPrivateHosts})
+	return fn(ctx, dohTarget{forwardBinding: dohHash([]any{id, dev.InstanceID, dev.Address, dev.Port, pin, dev.CredentialID, dev.Driver}), binding: dohHash([]any{id, dev.InstanceID, dev.Address, dev.Port, pin}), Session: s, privateHosts: e.DoHPrivateHosts})
 }
 func (t dohTarget) read(ctx context.Context, q string) string {
 	v, err := t.Run(ctx, q)

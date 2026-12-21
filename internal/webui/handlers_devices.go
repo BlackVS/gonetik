@@ -97,18 +97,22 @@ func sortLinks(current string, desc bool) map[string]sortLink {
 type deviceDetail struct {
 	SSHIdentity *sqlite.SSHIdentityChange
 	updateTabData
-	UpdateTab      bool
-	BinaryTab      bool
-	DNSTab         bool
-	CertificateTab bool
-	Groups         []sqlite.DeviceGroup
-	GroupIDs       map[int64]bool
-	Device         domain.Device
-	Snaps          []domain.ConfigSnapshot
-	Backups        []domain.BinaryBackup
-	WG             []wgIfaceView
-	HasKey         bool // engine holds the master key (restore/WG possible)
-	SnapPrev       map[int64]int64
+	UpdateTab        bool
+	BinaryTab        bool
+	DNSTab           bool
+	ProbeLimit       int
+	ProbeNames       string
+	ForwardNames     []string
+	ProbeUnavailable bool
+	CertificateTab   bool
+	Groups           []sqlite.DeviceGroup
+	GroupIDs         map[int64]bool
+	Device           domain.Device
+	Snaps            []domain.ConfigSnapshot
+	Backups          []domain.BinaryBackup
+	WG               []wgIfaceView
+	HasKey           bool // engine holds the master key (restore/WG possible)
+	SnapPrev         map[int64]int64
 }
 
 type wgIfaceView struct {
@@ -139,6 +143,16 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 	}
 	dd.CertificateTab = r.URL.Query().Get("tab") == "certificates" && session(r).IsAdmin() && hasCapability("configuration.changes")
 	dd.DNSTab = r.URL.Query().Get("tab") == "dns" && session(r).IsAdmin()
+	if session(r).IsAdmin() {
+		dd.ProbeLimit = jobs.DNSProbeLimit
+		raw, readErr := u.Store.DNSProbes(r.Context(), id)
+		names, parseErr := jobs.ParseDNSProbes(raw)
+		dd.ProbeUnavailable = readErr != nil || parseErr != nil
+		if !dd.ProbeUnavailable {
+			dd.ProbeNames = raw
+			dd.ForwardNames = names
+		}
+	}
 	dd.BinaryTab = r.URL.Query().Get("tab") == "binary"
 	dd.UpdateTab = r.URL.Query().Get("tab") == "update"
 	dd.updateTabData = savedUpdateTab(dev, "")
@@ -358,6 +372,49 @@ func (u *ui) deviceDoHChain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.renderPageBlock(w, "device", "doh-chain", u.newPage(r, "DoH", report))
+}
+
+// Parse before CSRF FormValue can discard decoding errors. Only this route
+// needs the small settings limit, independent of upload and recovery forms.
+func dnsProbeForm(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if r.URL.RawQuery != "" || r.ParseForm() != nil {
+			http.Error(w, "Invalid DNS settings request.", 400)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (u *ui) deviceDNSProbes(w http.ResponseWriter, r *http.Request) {
+	if !u.needAdmin(w, r) {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil || len(r.PostForm["domains"]) != 1 || len(r.PostForm["device_instance"]) != 1 {
+		u.fail(w, r, 400, "Invalid DNS settings request.")
+		return
+	}
+	dev, err := u.Store.GetDevice(r.Context(), id)
+	if err != nil {
+		u.fail(w, r, 404, "Device not found.")
+		return
+	}
+	if dev.InstanceID != r.PostForm.Get("device_instance") {
+		u.fail(w, r, 409, "Device changed. Reload before saving.")
+		return
+	}
+	names, err := jobs.ParseDNSProbes(r.PostForm.Get("domains"))
+	if err != nil {
+		u.fail(w, r, 400, err.Error())
+		return
+	}
+	if err := u.Store.SaveDNSProbes(r.Context(), id, dev.InstanceID, session(r).Actor, names); err != nil {
+		u.fail(w, r, 500, "Cannot save DNS test settings. Reload and try again.")
+		return
+	}
+	u.flashRedirect(w, r, fmt.Sprintf("/ui/devices/%d?tab=dns", id), "DNS test settings saved in Gonetik. Run Check DNS to see the results.")
 }
 
 func (u *ui) deviceDoHCheck(w http.ResponseWriter, r *http.Request) {

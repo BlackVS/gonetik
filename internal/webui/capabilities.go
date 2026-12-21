@@ -4,6 +4,7 @@ import (
 	"github.com/BlackVS/gonetik/internal/capability"
 	"github.com/BlackVS/gonetik/internal/domain"
 	"github.com/BlackVS/gonetik/internal/edition"
+	"github.com/BlackVS/gonetik/internal/jobs"
 	"net/http"
 )
 
@@ -36,6 +37,12 @@ func hasCapability(id string) bool { return edition.Current().Capabilities.Has(c
 func (u *ui) needJobCapability(w http.ResponseWriter, r *http.Request, kind domain.JobKind) bool {
 	var id capability.ID
 	switch kind {
+	case domain.JobDNSForwarders:
+		if !jobs.ForwarderSchedules {
+			u.fail(w, r, http.StatusForbidden, "DNS forwarder schedules require Pro")
+			return false
+		}
+		return true
 	case domain.JobReport:
 		id = capability.ReportSchedule
 	case domain.JobExternalCopy:
@@ -51,6 +58,9 @@ func (u *ui) needJobCapability(w http.ResponseWriter, r *http.Request, kind doma
 }
 
 func jobAvailable(kind domain.JobKind) bool {
+	if kind == domain.JobDNSForwarders {
+		return jobs.ForwarderSchedules
+	}
 	switch kind {
 	case domain.JobReport:
 		return hasCapability(string(capability.ReportSchedule))

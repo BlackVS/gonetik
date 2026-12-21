@@ -76,8 +76,8 @@
 		{{if $admin}}
 {{if hasCapability "configuration.changes"}}
 <div id="tab-certificates" class="tabpane{{if not .Data.CertificateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-certificates">
+	<h2>Router certificates</h2>
 	<div class="btn-row">
-		<h2>Router certificates</h2>
 		<form method="post" action="/ui/devices/{{$d.ID}}/certificates" hx-post="/ui/devices/{{$d.ID}}/certificates" hx-target="#router-cert-results" hx-disabled-elt="find button">
 			<input type="hidden" name="csrf" value="{{$csrf}}">
 			<button class="btn" id="read-router-certs">Read certificates</button>
@@ -88,6 +88,19 @@
 {{end}}
 <div id="tab-dns" class="tabpane{{if not .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-dns">
 <h2>DNS and DNS over HTTPS</h2>
+<details class="hint" id="dns-probes">
+<summary>Advanced · DNS test domains · {{if .Data.ProbeUnavailable}}Review settings{{else if .Data.ProbeNames}}Custom{{else}}Automatic{{end}}</summary>
+<form method="post" action="/ui/devices/{{$d.ID}}/dns-probes" hx-post="/ui/devices/{{$d.ID}}/dns-probes" hx-disabled-elt="find button">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input type="hidden" name="device_instance" value="{{$d.InstanceID}}">
+{{if .Data.ProbeUnavailable}}<p role="alert">Saved domains cannot be used in this edition or could not be read. Saving replaces the previous list.</p>{{end}}
+<label for="dns-domains">{{if gt .Data.ProbeLimit 1}}Test domains (up to {{.Data.ProbeLimit}}, one per line){{else}}Test domain{{end}}</label>
+<textarea id="dns-domains" name="domains" rows="{{if gt .Data.ProbeLimit 1}}4{{else}}1{{end}}" cols="22" autocomplete="off" spellcheck="false" placeholder="Automatic">{{.Data.ProbeNames}}</textarea>
+<p class="muted">Leave blank for an automatic public lookup. Check DNS uses the saved names only for this router’s IPv4 lookups. Router rules may send internal names to external resolvers.</p>
+<button class="btn">Save test settings</button>
+</form>
+</details>
+{{block "forwarder-check" .}}{{end}}
 <p class="muted">Test normal router DNS and check public provider names through the first configured or dynamic DNS server. If DoH is configured, Router Fetch sends a test query for example.com to the configured provider over HTTPS. Settings stay unchanged.</p>
 <div class="btn-row">
 			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button" class="btn-row" hx-on::before-request="this.reset()">
@@ -286,6 +299,9 @@
 <tr><td>{{.Label}}</td><td>{{template "dns-status" .Status}} {{.Detail}}</td></tr>
 {{end}}
 </tbody></table>
+{{if .Data.Probes}}<details open><summary>Test domain results</summary>
+<table class="kv"><tbody>{{range .Data.Probes}}<tr><td>{{template "dns-status" .Status}}</td><td><strong>{{.Label}}</strong> · {{.Detail}}</td></tr>{{end}}</tbody></table>
+</details>{{end}}
 <details><summary>Router log history</summary>
 <p class="muted">These counts cover retained DNS messages matching known DoH error text. They can overlap or refer to a previous provider. Zero matches do not rule out failures.</p>
 <table class="kv"><tbody>

@@ -142,6 +142,7 @@ const (
 	// snapshot on a schedule, and notifies when the active findings change —
 	// the regularly-checks-for-wrong-config agent. Offline: no dial.
 	JobConfigAudit     JobKind = "config_audit"
+	JobDNSForwarders   JobKind = "dns_forwarders"
 	JobSecurityCheck   JobKind = "security_check"
 	JobSecurityRefresh JobKind = "security_refresh"
 	JobReport          JobKind = "report"

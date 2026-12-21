@@ -440,6 +440,10 @@ func (s *Server) patchJobDef(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetJobDefEnabled(r.Context(), id, *req.Enabled); err != nil {
+		if def.Kind == domain.JobDNSForwarders && errors.Is(err, sqlite.ErrJobEditConflict) {
+			s.writeErr(w, http.StatusConflict, "DNS schedule changed. Refresh Jobs. If approval expired, delete the old schedule and create a new one on the router DNS tab.")
+			return
+		}
 		if errors.Is(err, sqlite.ErrReportControls) {
 			s.writeErr(w, http.StatusBadRequest, err.Error())
 			return

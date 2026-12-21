@@ -2,22 +2,30 @@
 {{$admin := .Admin}}{{$csrf := .CSRF}}
 <div class="page-head">
 	<h1>Scheduled jobs</h1>
-	{{if $admin}}<div class="btn-row">{{template "new-report-button" .}}<button class="btn btn-primary" data-open-dialog="new-job">New job</button></div>{{end}}
+	{{if $admin}}<div class="btn-row">{{template "forwarder-picker" .}}{{template "new-report-button" .}}<button class="btn btn-primary" data-open-dialog="new-job">New job</button></div>{{end}}
 </div>
 <p class="muted small">Cron schedules use the server timezone, currently <strong>{{scheduleTimezone}}</strong>, unless the expression specifies <code>CRON_TZ</code>. They do not use your browser's timezone.</p>
-{{if $admin}}<p class="muted small">Run now uses the saved targets and options, even when disabled, without changing the schedule. Successful backups count toward this job's coverage.</p>{{end}}
+{{if $admin}}<p class="muted small">Run now uses the saved targets and options, even when disabled (except DNS schedules), without changing the schedule. Successful backups count toward this job's coverage.</p>{{end}}
 <div class="table-wrap" tabindex="0" role="region" aria-label="Scheduled jobs">
 <table class="grid">
 	<thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Cron</th><th>State</th>{{if $admin}}<th></th>{{end}}</tr></thead>
 	<tbody>
 	{{range .Data.Defs}}
 		<tr id="job-{{.ID}}">
-			<td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Kind}}</td><td class="mono job-cron">{{.CronExpr}}</td>
+			<td>{{.ID}}</td><td>{{.Name}}
+{{if and (eq .Kind "dns_forwarders") (jobAvailable .Kind)}}
+{{if not .Params.approval}}<div class="notice">Approval expired. Delete and recreate on the DNS tab.</div>{{end}}
+{{$h:=index $.Data.ForwardHistory .ID}}
+<div class="small">Last run {{if $h.Last}}<a href="/ui/jobs/runs/{{$h.Last}}">#{{$h.Last}}</a>{{else}}—{{end}} · Last success {{if $h.Success}}<a href="/ui/jobs/runs/{{$h.Success}}">#{{$h.Success}}</a>{{else}}—{{end}}</div>
+{{end}}</td><td>{{.Kind}}</td><td class="mono job-cron">{{.CronExpr}}</td>
 			<td><span class="{{if .Enabled}}pill pill-ok{{else}}pill pill-idle{{end}}">{{if not (jobAvailable .Kind)}}suspended{{else if .Enabled}}enabled{{else}}disabled{{end}}</span></td>
 			{{if $admin}}<td class="btn-row col-action">{{if jobAvailable .Kind}}
-<a class="btn btn-sm" href="/ui/jobs/{{.ID}}/edit">Edit</a>
-				<form method="post" action="/ui/jobs/{{.ID}}/run" hx-post="/ui/jobs/{{.ID}}/run" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm">{{if eq .Kind "report"}}Send report now{{else}}Run now{{end}}</button></form>
-				<form method="post" action="/ui/jobs/{{.ID}}/toggle" hx-post="/ui/jobs/{{.ID}}/toggle" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="enabled" value="{{if .Enabled}}false{{else}}true{{end}}"><button class="btn btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button></form>
+{{$dns:=eq .Kind "dns_forwarders"}}
+{{if $dns}}{{range .Targets.Devices}}<a class="btn btn-sm" href="/ui/devices/{{.}}?tab=dns#forwarder-check">DNS</a>{{end}}{{else}}<a class="btn btn-sm" href="/ui/jobs/{{.ID}}/edit">Edit</a>{{end}}
+{{if or (not $dns) .Enabled}}
+				<form method="post" action="/ui/jobs/{{.ID}}/run" hx-post="/ui/jobs/{{.ID}}/run" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm">{{if eq .Kind "report"}}Send report now{{else}}Run now{{end}}</button></form>{{end}}
+{{if or (not $dns) .Params.approval}}
+				<form method="post" action="/ui/jobs/{{.ID}}/toggle" hx-post="/ui/jobs/{{.ID}}/toggle" hx-target="{{if eq .Kind "report"}}#modal{{else}}#flash{{end}}"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="enabled" value="{{if .Enabled}}false{{else}}true{{end}}"><button class="btn btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button></form>{{end}}
 				<form method="post" action="/ui/jobs/{{.ID}}/delete" hx-post="/ui/jobs/{{.ID}}/delete" hx-target="#modal"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn btn-sm btn-danger">Delete</button></form>
 			{{else}}<span class="pill pill-idle">Suspended — module unavailable</span>{{end}}</td>{{end}}
 		</tr>

@@ -245,6 +245,26 @@ func (s *Store) ListRuns(ctx context.Context, limit int) ([]domain.JobRun, error
 
 // --- job definitions ---
 
+type ForwardHistory struct{ Last, Success int64 }
+
+func (s *Store) ForwardHistory(ctx context.Context) (map[int64]ForwardHistory, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT definition_id,MAX(id),COALESCE(MAX(CASE WHEN state='succeeded' THEN id END),0) FROM job_runs WHERE kind=? AND definition_id IS NOT NULL GROUP BY definition_id", domain.JobDNSForwarders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]ForwardHistory{}
+	for rows.Next() {
+		var id int64
+		var h ForwardHistory
+		if err := rows.Scan(&id, &h.Last, &h.Success); err != nil {
+			return nil, err
+		}
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
 // CreateJobDef stores a scheduled job definition.
 func (s *Store) CreateJobDef(ctx context.Context, d domain.JobDefinition) (int64, error) {
 	if err := validateReportDefinition(d); err != nil {
@@ -305,9 +325,14 @@ func (s *Store) SetJobDefEnabled(ctx context.Context, id int64, enabled bool) er
 	if kind == domain.JobReport {
 		return ErrReportControls
 	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE job_definitions SET enabled = ? WHERE id = ?`, enabled, id)
-	return err
+	result, err := s.db.ExecContext(ctx, "UPDATE job_definitions SET enabled=? WHERE id=? AND kind=? AND (kind<>? OR params<>'{}')", enabled, id, kind, domain.JobDNSForwarders)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return ErrJobEditConflict
+	}
+	return nil
 }
 
 // DeleteJobDef removes a definition; its past runs keep their history

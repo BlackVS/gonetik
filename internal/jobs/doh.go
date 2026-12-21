@@ -46,6 +46,7 @@ func (r DoHRow) Warning() bool { return r.Status == dnsWarning || r.Status == dn
 type DoHReport struct {
 	CheckedAt         time.Time
 	Settings, History []DoHRow
+	Probes            []DoHRow
 	Advice            string
 	RepairPreview     bool
 }

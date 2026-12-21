@@ -17,9 +17,10 @@ import (
 const runsPageSize = 30
 
 type jobsData struct {
-	Groups []sqlite.DeviceGroup
-	Defs   []domain.JobDefinition
-	Kinds  []string
+	Groups         []sqlite.DeviceGroup
+	Defs           []domain.JobDefinition
+	ForwardHistory map[int64]sqlite.ForwardHistory
+	Kinds          []string
 	runsView
 }
 
@@ -67,7 +68,18 @@ func (u *ui) jobsPage(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusInternalServerError, "storage error")
 		return
 	}
-	u.render(w, r, "jobs", u.newPage(r, "Jobs", jobsData{
+	var history map[int64]sqlite.ForwardHistory
+	for _, def := range defs {
+		if def.Kind == domain.JobDNSForwarders && jobAvailable(def.Kind) {
+			history, err = u.Store.ForwardHistory(r.Context())
+			if err != nil {
+				u.fail(w, r, 500, "Could not read DNS job history.")
+				return
+			}
+			break
+		}
+	}
+	u.render(w, r, "jobs", u.newPage(r, "Jobs", jobsData{ForwardHistory: history,
 		Defs: defs, Kinds: jobKinds, Groups: groups,
 		runsView: runsView{
 			Runs: runs, DeviceNames: u.deviceNames(r), RunsWidgetID: "w-jobs-runs",
@@ -216,6 +228,11 @@ func (u *ui) jobRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch def.Kind {
+	case domain.JobDNSForwarders:
+		if !def.Enabled || def.Params["approval"] == "" {
+			u.fail(w, r, 409, "Review the disabled DNS schedule before running.")
+			return
+		}
 	case domain.JobConfigBackup, domain.JobBinaryBackup, domain.JobUpdateCheck, domain.JobFacts, domain.JobConfigAudit, domain.JobSecurityCheck:
 	default:
 		u.fail(w, r, http.StatusBadRequest, "this job kind cannot be run from the GUI")
@@ -276,6 +293,10 @@ func (u *ui) jobToggle(w http.ResponseWriter, r *http.Request) {
 		err = u.Store.SetReportEnabled(r.Context(), id, r.FormValue("report_version"), enabled)
 	} else {
 		err = u.Store.SetJobDefEnabled(r.Context(), id, enabled)
+		if def.Kind == domain.JobDNSForwarders && errors.Is(err, sqlite.ErrJobEditConflict) {
+			u.fail(w, r, http.StatusConflict, "DNS schedule changed. Refresh Jobs. If approval expired, delete the old schedule and create a new one on the router DNS tab.")
+			return
+		}
 	}
 	if err != nil {
 		u.fail(w, r, http.StatusInternalServerError, "storage error")

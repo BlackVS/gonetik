@@ -156,6 +156,7 @@ func New(st *sqlite.Store, d Dialer, n notify.Notifier, logger *slog.Logger, wor
 	e.tasks[domain.JobUpdateCheck] = updateCheckTask
 	e.tasks[domain.JobFacts] = factsTask
 	e.tasks[domain.JobConfigAudit] = configAuditTask
+	e.registerForwarderTask()
 	e.tasks[domain.JobSecurityCheck] = securityCheckTask
 	e.tasks[domain.JobSecurityRefresh] = securityRefreshTask
 	e.tasks[domain.JobReport] = reportTask
@@ -468,7 +469,7 @@ func (e *Engine) execute(ctx context.Context, run domain.JobRun) {
 		// run.Attempt was read before MarkRunning's increment, so attempts
 		// actually executed = run.Attempt + 1.
 		attemptsDone := run.Attempt + 1
-		if run.Kind != domain.JobReport && run.Kind != domain.JobSecurityRefresh && ctx.Err() == nil && isTransientRunError(err) && attemptsDone < maxTaskAttempts {
+		if run.Kind != domain.JobReport && run.Kind != domain.JobSecurityRefresh && run.Kind != domain.JobDNSForwarders && ctx.Err() == nil && isTransientRunError(err) && attemptsDone < maxTaskAttempts {
 			delay := min(retryBackoffBase<<(attemptsDone-1), 15*time.Minute)
 			e.Logger.Info("run hit a transient error; retrying", "run", run.ID, "kind", run.Kind,
 				"device", run.DeviceID, "attempt", attemptsDone, "retry_in", delay, "error", err)
@@ -577,6 +578,12 @@ func (e *Engine) fire(ctx context.Context, def domain.JobDefinition) {
 	if err := e.CheckJobCapability(def.Kind); err != nil {
 		e.Logger.Warn("job admission unavailable", "definition", def.ID, "error", err)
 		return
+	}
+	if def.Kind == domain.JobDNSForwarders {
+		current, err := e.Store.JobDefByID(ctx, def.ID)
+		if err != nil || !current.Enabled || sqlite.JobDefinitionVersion(current) != sqlite.JobDefinitionVersion(def) {
+			return
+		}
 	}
 	if def.Kind == domain.JobReport {
 		if _, _, err := e.EnqueueReport(ctx, def, true); err != nil {

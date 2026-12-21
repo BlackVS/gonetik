@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/BlackVS/gonetik/internal/capability"
 	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/BlackVS/gonetik/internal/jobs"
 	"net/http"
 )
 
@@ -27,6 +28,12 @@ func (s *Server) requireCapability(id capability.ID) func(http.Handler) http.Han
 func (s *Server) needJobCapability(w http.ResponseWriter, kind domain.JobKind) bool {
 	var id capability.ID
 	switch kind {
+	case domain.JobDNSForwarders:
+		if !jobs.ForwarderSchedules {
+			s.writeJSON(w, http.StatusForbidden, map[string]string{"error": "DNS forwarder schedules require Pro"})
+			return false
+		}
+		return true
 	case domain.JobReport:
 		id = capability.ReportSchedule
 	case domain.JobExternalCopy:

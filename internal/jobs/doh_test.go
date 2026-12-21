@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"strings"
 	"testing"
@@ -164,9 +165,54 @@ func TestDoHReportAdvice(t *testing.T) {
 		{DoHChain{}, false, false, nil, "Passed", false},
 	} {
 		var report DoHReport
-		report.advise(tc.chain, tc.enabled, tc.trust, tc.fetch, tc.dns)
+		report.advise(tc.chain, tc.enabled, tc.trust, tc.fetch, tc.dns, dohRoots{})
 		if report.RepairPreview != tc.repair || report.Advice == "" {
 			t.Errorf("%+v: %+v", tc, report)
+		}
+	}
+}
+
+func TestDNSFreshAdvice(t *testing.T) {
+	ctx := context.Background()
+	s := &dohSession{replies: map[string]string{}}
+	tg := dohTarget{Session: s}
+	chain := DoHChain{Trust: dohMissing}
+	for _, value := range []string{"", "1"} {
+		for _, name := range []string{"example.org", "example.net", "example.com", "www.example.org"} {
+			s.replies[`:put [:len [/ip dns cache find where name="`+name+`"]]`] = value
+		}
+		row := tg.resolverCheck(ctx)
+		var r DoHReport
+		r.advise(chain, true, false, errFetchCA, row.Status, dohRoots{})
+		if row.Status != dnsWarning || r.RepairPreview || !strings.Contains(r.Advice, "Retry Check DNS later") || !strings.Contains(r.Advice, "uncached lookup") || strings.Contains(r.Advice, "Router DNS answered") {
+			t.Fatal(row, r)
+		}
+	}
+	var fresh DoHReport
+	fresh.advise(chain, true, false, errFetchCA, dnsPassed, dohRoots{})
+	if !strings.Contains(fresh.Advice, "Router DNS answered") || strings.Contains(fresh.Advice, "Retry Check DNS later") || fresh.RepairPreview {
+		t.Fatal(fresh)
+	}
+	tg.Session = probeFixture{dohSession: s}
+	var advice string
+	for _, name := range []string{"internal.test", "bad.test"} {
+		summary, rows := tg.probeNames(ctx, []string{name})
+		r := DoHReport{Probes: rows}
+		r.advise(chain, true, false, errFetchCA, summary.Status, dohRoots{})
+		if r.RepairPreview || !strings.Contains(r.Advice, "Custom domains") || strings.Contains(r.Advice, name) || advice != "" && r.Advice != advice {
+			t.Fatal(r)
+		}
+		advice = r.Advice
+	}
+}
+
+func TestDNSPreviewRootLimit(t *testing.T) {
+	for _, size := range []int{2450, 2451} {
+		roots := dohRoots{single: &x509.Certificate{Raw: make([]byte, size)}}
+		var r DoHReport
+		r.advise(DoHChain{Trust: dohMissing}, true, false, errFetchCA, dnsFailed, roots)
+		if r.RepairPreview != (size == 2450) || strings.Contains(r.Advice, "size limit") != (size == 2451) {
+			t.Fatal(size, r)
 		}
 	}
 }

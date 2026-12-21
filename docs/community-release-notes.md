@@ -1,10 +1,11 @@
-# Gonetik Community v0.19.0
+# Gonetik Community v0.20.0
 
-### Changed
+### Added
 
-- **Check DNS** now shows a color-coded result for each check and suggests
-  what to do next. Compare **Router DNS**, **Gonetik TLS** and **Router Fetch**
-  to see whether the router can resolve names, Gonetik can verify the provider's
-  certificate and the router can reach the DoH service over verified HTTPS.
-  A successful lookup alone cannot identify the upstream server. Historical
-  log entries are shown separately from current results.
+- On a router's **DNS** tab, open **Advanced · DNS test domains** to choose
+  one test domain for **Check DNS**. Clear the list to return to automatic checks.
+  Check the router's forwarding rules before entering internal names.
+  Each result shows whether a cache entry existed before the lookup and
+  what kind of IPv4 address the router returned, including shared address
+  space (CGNAT). A reply alone cannot identify the upstream resolver or
+  confirm that a LAN client can resolve the name.

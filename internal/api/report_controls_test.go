@@ -42,3 +42,44 @@ func TestReportGenericRESTControlsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestForwardScheduleControls(t *testing.T) {
+	ctx := context.Background()
+	s, st := newTestServer(t)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	admin := restClient{t, srv.URL, mintToken(t, st, []string{"admin"})}
+
+	d := domain.JobDefinition{Name: "DNS test", Kind: domain.JobDNSForwarders, CronExpr: "0 * * * *", Targets: domain.TargetSelector{Devices: []int64{1}}, Enabled: !jobs.ForwarderSchedules}
+	if d.Enabled {
+		d.Params = map[string]string{"slot": "1", "approval": strings.Repeat("a", 64)}
+	}
+	id, err := st.CreateJobDef(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := http.StatusForbidden
+	if jobs.ForwarderSchedules {
+		want = http.StatusConflict
+	}
+	path := fmt.Sprintf("/api/v1/jobs/%d", id)
+	for _, value := range []bool{true, false} {
+		resp := admin.expect("PATCH", path, fmt.Sprintf("{\"enabled\":%t}", value), want)
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if jobs.ForwarderSchedules && !strings.Contains(string(body), "DNS tab") {
+			t.Fatal(string(body))
+		}
+	}
+	if !jobs.ForwarderSchedules {
+		admin.expect("DELETE", path, "{}", 403).Body.Close()
+		admin.expect("POST", path+"/run", "{}", 404).Body.Close()
+	}
+	got, err := st.JobDefByID(ctx, id)
+	if err != nil || got.Enabled != d.Enabled || got.Params["approval"] != d.Params["approval"] {
+		t.Fatal(got, err)
+	}
+	if runs, err := st.ListRuns(ctx, 1); err != nil || len(runs) > 0 {
+		t.Fatal(runs, err)
+	}
+}

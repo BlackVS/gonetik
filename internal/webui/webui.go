@@ -330,11 +330,13 @@ func (u *ui) confirmedTyping(w http.ResponseWriter, r *http.Request, kind, summa
 		"token-revoke": "Revoke API token", "credential-delete": "Delete credential",
 		"session-revoke": "Revoke session", "device-remove": "Remove device",
 		"device-restore": "Restore backup", "job-delete": "Delete scheduled job",
-		"device-trust-hostkey": "Trust replacement key",
-		"device-dns-flush":     "Flush cache & recheck",
-		"device-doh-provider":  "Switch DoH provider",
-		"device-doh":           "Confirm DNS action",
-		"device-update":        "Install update", "change-apply": "Apply change",
+		"device-trust-hostkey":      "Trust replacement key",
+		"device-forwarder-schedule": "Schedule checks",
+		"device-forwarders":         "Compare forwarders",
+		"device-dns-flush":          "Flush cache & recheck",
+		"device-doh-provider":       "Switch DoH provider",
+		"device-doh":                "Confirm DNS action",
+		"device-update":             "Install update", "change-apply": "Apply change",
 		"device-channel-transition": "Change release channel",
 		"change-rollback":           "Roll back change", "campaign-run": "Run campaign",
 		"campaign-resume": "Resume campaign", "campaign-abort": "Abort campaign",
@@ -442,6 +444,8 @@ func (u *ui) routes() http.Handler {
 	r.Post("/login/passkey/step-up/begin", u.passkeyStepUpBegin)
 	r.Post("/login/passkey/step-up/finish", u.passkeyStepUpFinish)
 
+	u.registerForwarders(r)
+	r.With(dnsProbeForm, u.requireSession).Post("/devices/{id}/dns-probes", u.deviceDNSProbes)
 	r.Group(func(r chi.Router) {
 		r.Use(u.requireSession)
 		// Logout lives inside the session group: it is a state-changing POST,

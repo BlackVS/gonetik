@@ -112,7 +112,16 @@ func (e *Engine) CheckDeviceDNS(ctx context.Context, dev domain.Device) (DoHRepo
 // policy as repair, without opening Safe Mode or writing to the router.
 func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHReport) (rows []DoHRow) {
 	err := e.withDoH(ctx, id, func(ctx context.Context, t dohTarget) error {
-		resolver := t.resolverCheck(ctx)
+		raw, loadErr := e.Store.DNSProbes(ctx, id)
+		names, parseErr := ParseDNSProbes(raw)
+		resolver := DoHRow{"Router DNS", "Cannot use saved test domains. Review the advanced DNS settings.", dnsWarning}
+		switch {
+		case loadErr != nil || parseErr != nil:
+		case len(names) == 0:
+			resolver = t.resolverCheck(ctx)
+		default:
+			resolver, report.Probes = t.probeNames(ctx, names)
+		}
 		rows = append(rows, resolver)
 		s, err := t.state(ctx)
 		if err != nil {
@@ -147,11 +156,7 @@ func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHRepo
 			rows = append(rows, DoHRow{"Gonetik TLS", s.host + " · Verified chain · SHA-256 " + chain.SHA256, dnsPassed}, DoHRow{"Router CA", chain.Trust, status})
 		}
 		fetchErr := t.fetch(ctx, s.raw)
-		report.advise(chain, s.enabled, dnsTrusted, fetchErr, resolver.Status)
-		if roots.single != nil && len(roots.single.Raw) > 2450 && report.RepairPreview {
-			report.RepairPreview = false
-			report.Advice = "This CA exceeds the router import size limit. Review the certificate on the router and run Check DNS again."
-		}
+		report.advise(chain, s.enabled, dnsTrusted, fetchErr, resolver.Status, roots)
 		if fetchErr != nil {
 			status := dnsFailed
 			if fetchErr == errURL {
@@ -212,7 +217,12 @@ func (t dohTarget) bootstrapCheck(ctx context.Context, host string) DoHRow {
 
 // Advice is informational. Repair always repeats the live checks before
 // presenting a plan and again before applying a confirmed change.
-func (r *DoHReport) advise(chain DoHChain, enabled, dnsTrusted bool, fetchErr error, resolver DNSStatus) {
+func (r *DoHReport) advise(chain DoHChain, enabled, dnsTrusted bool, fetchErr error, resolver DNSStatus, roots dohRoots) {
+	// Custom domains may use a different forwarder from global DoH.
+	if len(r.Probes) > 0 {
+		resolver = dnsWarning
+	}
+	r.RepairPreview = false
 	switch {
 	case fetchErr == errFetchCA:
 		r.Advice = "Router Fetch cannot verify the provider certificate. "
@@ -220,6 +230,13 @@ func (r *DoHReport) advise(chain DoHChain, enabled, dnsTrusted bool, fetchErr er
 			r.Advice = "Router DNS answered, but Router Fetch cannot verify the provider certificate. "
 		}
 		switch {
+		case enabled && resolver == dnsWarning:
+			r.Advice += "Keep DNS verification enabled and check Fetch access to trusted CAs. "
+			if len(r.Probes) > 0 {
+				r.Advice += "Custom domains may use other forwarders. Gonetik excludes these results from global DoH repair advice."
+			} else {
+				r.Advice += "No fresh automatic DNS result is available. Retry Check DNS later. An uncached lookup may change the repair recommendation."
+			}
 		case enabled && resolver != dnsFailed:
 			r.Advice += "Check Fetch access to trusted CAs on the router. Keep DNS verification enabled and run Check DNS again."
 		case chain.Candidate != "" || chain.Trust == dohMissing:
@@ -237,5 +254,9 @@ func (r *DoHReport) advise(chain DoHChain, enabled, dnsTrusted bool, fetchErr er
 		r.RepairPreview = true
 	case !enabled:
 		r.Advice = "Fetch passed, but DNS trust is unclear. Check the router’s DNS trust settings before enabling verification."
+	}
+	if roots.single != nil && len(roots.single.Raw) > 2450 && r.RepairPreview {
+		r.RepairPreview = false
+		r.Advice = "This CA exceeds the router import size limit. Review the certificate on the router and run Check DNS again."
 	}
 }

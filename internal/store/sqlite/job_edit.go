@@ -42,6 +42,9 @@ func (s *Store) EditJobDef(ctx context.Context, d domain.JobDefinition, version 
 	if version != JobDefinitionVersion(old) {
 		return ErrJobEditConflict
 	}
+	if old.Kind == domain.JobDNSForwarders {
+		return ErrJobEditConflict
+	}
 	d.Kind = old.Kind
 	if err := validateReportDefinition(d); err != nil {
 		return err
