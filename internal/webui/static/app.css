@@ -243,6 +243,8 @@ table.kv { border-collapse: collapse; }
 table.kv td { padding: 4px 16px 4px 0; }
 table.kv td:first-child { color: var(--muted); }
 .table-wrap { overflow-x: auto; }
+#w-audit td:first-child { white-space: nowrap; }
+#w-audit td:nth-child(5) { min-width: 16rem; overflow-wrap: anywhere; }
 pre.diff.security-evidence { white-space: pre-wrap; overflow-wrap: anywhere; max-width: min(65ch, calc(100vw - 80px)); }
 .security-evidence-panel { width: min(65ch, calc(100vw - 80px)); min-width: 280px; overflow-wrap: anywhere; }
 
@@ -397,6 +399,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
 .facts .kv .device-version-action { width: 100%; min-height: 24px; padding: 1px 8px; line-height: 18px; white-space: nowrap; }
 .device-data { margin-top: 28px; }
 .device-data .tabs { flex-wrap: wrap; }
+#doh-result { scroll-margin-top: 4rem; }
 #doh-result td:last-child { overflow-wrap: anywhere; }
 @media (max-width: 480px) {
     .device-data .tabs .tab { padding-inline: 7px; }
@@ -618,6 +621,7 @@ pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none
 #instance-upgrade-status > p,
 #instance-upgrade-status > .stack > p { margin-block: 2px; }
 #gonetik-upgrade .btn:disabled { opacity: .45; cursor: not-allowed; }
+#upgrade-custom-source { margin-top: 0; }
 #upgrade-custom-source[hidden] { display: none; }
 .upgrade-actions { margin-block: 6px; }
 .upgrade-changelog summary { cursor: pointer; color: var(--accent); }

@@ -101,18 +101,6 @@
 </form>
 </details>
 {{block "forwarder-check" .}}{{end}}
-<p class="muted">Test normal router DNS and check public provider names through the first configured or dynamic DNS server. If DoH is configured, Router Fetch sends a test query for example.com to the configured provider over HTTPS. Settings stay unchanged.</p>
-<div class="btn-row">
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button" class="btn-row" hx-on::before-request="this.reset()">
-				<input type="hidden" name="csrf" value="{{$csrf}}">
-				{{if hasCapability "configuration.changes"}}<label class="check"><input type="checkbox" name="flush" value="1" autocomplete="off"> Flush DNS cache</label>{{end}}
-				<button class="btn" id="check-doh">Check DNS</button>
-			</form>
-			{{if hasCapability "configuration.changes"}}
-			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DNS</button></form>
-			{{end}}
-
-</div>
 {{if hasCapability "configuration.changes"}}
 <details class="hint" id="doh-provider">
 <summary>Switch DoH provider</summary>
@@ -137,6 +125,18 @@
 </form>
 </details>
 {{end}}
+<p class="muted">Test normal router DNS and check public provider names through the first configured or dynamic DNS server. If DoH is configured, Router Fetch sends a test query for example.com to the configured provider over HTTPS. Settings stay unchanged.</p>
+<div class="btn-row">
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-check" hx-post="/ui/devices/{{$d.ID}}/doh-check" hx-target="#doh-result" hx-disabled-elt="find button" class="btn-row" hx-on::before-request="this.reset()">
+				<input type="hidden" name="csrf" value="{{$csrf}}">
+				{{if hasCapability "configuration.changes"}}<label class="check"><input type="checkbox" name="flush" value="1" autocomplete="off"> Flush DNS cache</label>{{end}}
+				<button class="btn" id="check-doh">Check DNS</button>
+			</form>
+			{{if hasCapability "configuration.changes"}}
+			<form method="post" action="/ui/devices/{{$d.ID}}/doh-repair" hx-post="/ui/devices/{{$d.ID}}/doh-repair" hx-target="#modal" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn" id="doh-repair">Repair DNS</button></form>
+			{{end}}
+
+</div>
 <div id="doh-result" aria-live="polite"></div>
 </div>
 {{end}}
@@ -291,7 +291,7 @@
 {{define "dns-status"}}<span class="pill {{if eq . "Passed"}}pill-ok{{else if eq . "Failed"}}pill-bad{{else if eq . "Warning"}}pill-busy{{else}}pill-idle{{end}}">{{.}}</span>{{end}}
 {{define "doh-report"}}
 <h3>DNS checks {{template "dns-status" .Data.Status}}</h3>
-{{if .Data.Advice}}<p>{{.Data.Advice}}</p>{{end}}
+{{if .Data.Advice}}<p class="{{if eq .Data.Status "Failed"}}bad{{else if eq .Data.Status "Warning"}}warn{{else if eq .Data.Status "Passed"}}ok{{end}}">{{.Data.Advice}}</p>{{end}}
 {{if .Data.RepairPreview}}<p>{{if hasCapability "configuration.changes"}}Select <strong>Repair DNS</strong> above to preview the change. Review the proposed fix before confirming, then run <strong>Check DNS</strong> again.{{else}}Check CA trust for DNS and Fetch on the router, enable certificate verification once trusted, then run <strong>Check DNS</strong> again.{{end}}</p>{{end}}
 <p class="muted">Read from the router at {{fmtTime .Data.CheckedAt}}. Fetch tests the endpoint directly. RouterOS DNS can have different CA permissions.</p>
 <table class="kv"><tbody>

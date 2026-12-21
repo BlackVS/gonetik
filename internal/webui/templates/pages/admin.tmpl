@@ -148,7 +148,6 @@
 <form id="upgrade-settings" method="post" action="/ui/admin/upgrade/source" hx-post="/ui/admin/upgrade/source" class="stack job-editor" data-busy="{{$u.Status.Busy}}" data-configured="{{$u.Status.Configured}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$u.Status.Revision}}">
 <label>Update source <select name="source" aria-describedby="upgrade-source-help">{{if eq binaryEdition "Community"}}<option value="community" {{if eq $u.Source "community"}}selected{{end}}>Community</option>{{end}}<option value="custom" {{if eq $u.Source "custom"}}selected{{end}}>Custom source — advanced</option></select></label>
-<p id="upgrade-source-help" class="muted small">{{if eq binaryEdition "Community"}}Community checks public GitHub releases without a token. Saving Community clears any saved repository token. Select Custom source to use a Community mirror.{{else}}Use a custom source for your installed edition. Subscription downloads are not available yet.{{end}}</p>
 <details id="upgrade-custom-source"{{if ne $u.Source "custom"}} hidden{{end}}>
 <summary>Advanced source settings</summary>
 <p class="muted small">These settings apply only when Custom source is selected. Use them for a mirror or a repository migration.</p>
@@ -158,6 +157,7 @@
 <label class="check"><input type="checkbox" name="clear_token" value="1"> Clear saved access token</label>
 <p class="muted small">Gitea and GitHub discover the latest stable release. A release directory contains the signed manifest and binaries for one version. Changing repositories requires entering its token or clearing the old token.</p>
 </details>
+<p id="upgrade-source-help" class="muted small">{{if eq binaryEdition "Community"}}Community checks public GitHub releases without a token. Saving Community clears any saved repository token. Select Custom source to use a Community mirror.{{else}}Use a custom source for your installed edition. Subscription downloads are not available yet.{{end}}</p>
 <button id="upgrade-source-save" class="btn btn-primary" {{if $u.Status.Busy}}disabled{{end}}>Save source</button>
 <p id="upgrade-unsaved" class="warn" hidden>Save or revert these changes before checking or upgrading.</p>
 </form>

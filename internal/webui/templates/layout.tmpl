@@ -185,7 +185,7 @@
 	<tbody>
 	{{range .Data.Runs}}
 		<tr id="run-{{.ID}}">
-			<td>{{.ID}}{{if $admin}} <a href="/ui/jobs/runs/{{.ID}}" aria-label="Details for run {{.ID}}">Details</a>{{end}}</td><td>{{.Kind}}</td><td>{{index $dn .DeviceID}}</td>
+			<td>{{.ID}}{{if $admin}} <a href="/ui/jobs/runs/{{.ID}}" aria-label="Details for run {{.ID}}">Details</a>{{end}}</td><td>{{.Kind}}</td><td>{{if index $dn .DeviceID}}<a href="/ui/devices/{{.DeviceID}}">{{index $dn .DeviceID}}</a>{{else}}—{{end}}</td>
 			<td><span class="{{pill (printf "%s" .State)}}">{{.State}}</span></td>
 			<td class="muted">{{since .QueuedAt}}</td>
 		</tr>

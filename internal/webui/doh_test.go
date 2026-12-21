@@ -131,7 +131,7 @@ func TestDNSStatusPills(t *testing.T) {
 	if err := pages["device"].ExecuteTemplate(&out, "doh-report", page{Data: report}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`pill-ok">Passed`, `pill-busy">Warning`, `pill-idle">Info`, `pill-bad">Failed`, report.Advice} {
+	for _, want := range []string{`pill-ok">Passed`, `pill-busy">Warning`, `pill-idle">Info`, `pill-bad">Failed`, `<p class="bad">` + report.Advice} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %s in %s", want, out.String())
 		}

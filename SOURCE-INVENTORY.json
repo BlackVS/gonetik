@@ -754,8 +754,8 @@
     },
     {
       "path": "docs/community-release-notes.md",
-      "sha256": "fb1e92b2e442e97daf6fbcfa28491c6eadc76edb6128d08b7e7b93759a4930e1",
-      "bytes": 538,
+      "sha256": "1a2721dd142eab9e7611d81ccdfb1366ec9690153d2ca2099e898f3d91e6aba8",
+      "bytes": 355,
       "first_party": true
     },
     {
@@ -5080,8 +5080,8 @@
     },
     {
       "path": "internal/webui/doh_test.go",
-      "sha256": "4f42a65b544fdbce78dd06b29c7c7b9c8feed5e0fcb106c53b9e0cb20a870174",
-      "bytes": 5827,
+      "sha256": "751c19a7b51c2aacdf6b84480d505d145785963e142e5efcd35354900ffc9ff4",
+      "bytes": 5847,
       "first_party": true
     },
     {
@@ -5092,8 +5092,8 @@
     },
     {
       "path": "internal/webui/failed_runs_browser_test.go",
-      "sha256": "97a112cd2ada134771042c007be114a808baae0d7f5648bdddd25074774ec0f6",
-      "bytes": 3402,
+      "sha256": "858991e034a54436aacafbfa92d95c501676671466560be6d13fed1e3d4ae066",
+      "bytes": 4364,
       "first_party": true
     },
     {
@@ -5500,8 +5500,8 @@
     },
     {
       "path": "internal/webui/static/app.css",
-      "sha256": "5e8ab449640e7da1f051bcad2bc9a8efa1c5ad8999ca563d2171903f18d7652e",
-      "bytes": 40677,
+      "sha256": "57d6f1ad06c8f106222c37cf5268a487db324d31cd861d61d94fe3ac6535c89d",
+      "bytes": 40881,
       "first_party": true
     },
     {
@@ -5536,8 +5536,8 @@
     },
     {
       "path": "internal/webui/templates/layout.tmpl",
-      "sha256": "d0eb403e47ec8a8d3dd8c6a756933ccb59b2c71f2ef812bc416f965b4cc66cf2",
-      "bytes": 25848,
+      "sha256": "50ff64b923eaa9d650284466610e9f37b54a438e515d8e32a6ad883879412aef",
+      "bytes": 25932,
       "first_party": true
     },
     {
@@ -5548,7 +5548,7 @@
     },
     {
       "path": "internal/webui/templates/pages/admin.tmpl",
-      "sha256": "dbb1ce2b4c08f9ec6bc74a8ce9dc48c4cb1dacdce6a73a4e549338361522b657",
+      "sha256": "125c864409327f79e51db838164ea9a15d7cd6efb012e19662e2e463e944bad3",
       "bytes": 34481,
       "first_party": true
     },
@@ -5590,8 +5590,8 @@
     },
     {
       "path": "internal/webui/templates/pages/device.tmpl",
-      "sha256": "a7b6ae27f806fbeb9d757fdaaa8397439952fb00502db039d36c3b908f3deeac",
-      "bytes": 24983,
+      "sha256": "564063b907af857da9c8bf101ec467f1121109c1a33be44cf2270a1b412497f6",
+      "bytes": 25112,
       "first_party": true
     },
     {
@@ -5704,8 +5704,8 @@
     },
     {
       "path": "internal/webui/upgrade_browser_test.go",
-      "sha256": "1fd6d2032dd5937c77155ecaea69864cd952e0d443c08cee54bcbf30aec2f8eb",
-      "bytes": 13428,
+      "sha256": "b52bb9dec77badfa29e031bad9b6c78269bdc0a4f2b617cc450e884cef9537cf",
+      "bytes": 13766,
       "first_party": true
     },
     {

@@ -39,10 +39,13 @@ func TestBrowserGonetikUpgrade(t *testing.T) {
 			defer stopBrowser()
 			ctx, cancel := context.WithTimeout(browser, time.Minute)
 			defer cancel()
+			var gap float64
 			var clean, dirty, restored, overflow bool
 			if err := chromedp.Run(ctx,
 				chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=instance"),
 				chromedp.WaitVisible(`#upgrade-settings`, chromedp.ByQuery),
+				chromedp.Evaluate(`document.querySelector('#upgrade-custom-source summary').getBoundingClientRect().top -
+					document.querySelector('#upgrade-settings select[name=source]').getBoundingClientRect().bottom`, &gap),
 				chromedp.Evaluate(`document.querySelector('#upgrade-source-save').disabled && !document.querySelector('.upgrade-saved-action button').disabled`, &clean),
 				chromedp.Click(`#upgrade-custom-source summary`, chromedp.ByQuery),
 				chromedp.SendKeys(`#upgrade-settings input[name=repository]`, "-changed", chromedp.ByQuery),
@@ -52,6 +55,9 @@ func TestBrowserGonetikUpgrade(t *testing.T) {
 				chromedp.Evaluate(`document.documentElement.scrollWidth>window.innerWidth`, &overflow),
 			); err != nil {
 				t.Fatal(err)
+			}
+			if gap < 0 || gap > 16 {
+				t.Errorf("advanced settings gap = %.1fpx, want 0–16px", gap)
 			}
 			if !clean || !dirty || !restored || overflow {
 				t.Fatalf("controls/layout: clean=%v dirty=%v restored=%v overflow=%v", clean, dirty, restored, overflow)
