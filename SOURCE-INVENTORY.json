@@ -22,8 +22,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "9a7ca02cf63bd1a298dffa8fc624616dac587d830b9414f83509361a75528e4a",
-      "bytes": 7378,
+      "sha256": "3940109dd72c27d0e242b4381a9df3fa56bcd2a80fe5e1e4a0843843273bf73d",
+      "bytes": 8221,
       "first_party": true
     },
     {
@@ -756,6 +756,36 @@
       "path": "docs/community-release-notes.md",
       "sha256": "1a2721dd142eab9e7611d81ccdfb1366ec9690153d2ca2099e898f3d91e6aba8",
       "bytes": 355,
+      "first_party": true
+    },
+    {
+      "path": "docs/first-backup.md",
+      "sha256": "60e3da77f466143770327670c49e154d7843b9353986b37c84403b3ec366e72a",
+      "bytes": 7428,
+      "first_party": true
+    },
+    {
+      "path": "docs/images/add-device.png",
+      "sha256": "ca5cea60b20215207f56d14a75e99b7042bd1eb143ee32c3c28b82754ce9af49",
+      "bytes": 50652,
+      "first_party": true
+    },
+    {
+      "path": "docs/images/first-backup.png",
+      "sha256": "158eaf6fdb3702c9447cae17f2592da32e41e2c7b2720adf50ac26fbff1b64bc",
+      "bytes": 33117,
+      "first_party": true
+    },
+    {
+      "path": "docs/images/history.png",
+      "sha256": "7c213d7a4db28c62c27b7a7f1dee78398e4d5eaa98f849561761e73a845f5a11",
+      "bytes": 28178,
+      "first_party": true
+    },
+    {
+      "path": "docs/images/schedule.png",
+      "sha256": "2479665e9ef031d7fb1db72028e5b32fccfec4c7fa23507a7450983b876237a7",
+      "bytes": 33385,
       "first_party": true
     },
     {

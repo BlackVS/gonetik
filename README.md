@@ -4,6 +4,8 @@ Gonetik manages MikroTik RouterOS backups, local recovery, updates and security
 checks. Community includes password and TOTP authentication, a web interface,
 CLI, API and MCP. It requires no activation or licensing service.
 
+[Install Community](#install-a-ready-made-release) · [Back up your first router](docs/first-backup.md) · [Build from source](#build-from-source-developers)
+
 ## Install a ready-made release
 
 You do not need Go, Git or a source build. Use a fresh **Debian 13 amd64** VM
@@ -57,17 +59,23 @@ To opt out, choose **Advanced** and answer **no** when asked about web
 upgrades. For unattended installation, pass `--enable-web=false`.
 Upgrading an existing installation preserves its updater settings.
 
+Check the HTTPS address, administrator, certificate and service settings
+before confirming. Advanced also lists the installation paths. Type `install`
+and enter the administrator password twice. The wizard creates the service
+account and private state, starts the service and verifies HTTPS. When setup
+succeeds, keep the printed web address and certificate fingerprint handy.
+
+### HTTPS and first login
+
 Your browser may warn until you trust the certificate. HSTS can block
 access by DNS name until then. Copy only `/etc/gonetik/tls/fullchain.pem`
 via trusted SSH. Compare the certificate SHA-256 fingerprint with the
 installer console before trusting it. Keep the private key on the server.
 
-Check the HTTPS address, administrator, certificate and service settings
-before confirming. Advanced also lists the installation paths. Type `install`
-and enter the administrator password twice. The wizard creates the service
-account and private state, starts the service and verifies HTTPS. It prints the web address when the
-installation succeeds. Sign in there and enroll TOTP; Community requires a
-second factor for the first administrator. No activation code is needed.
+Open the printed address and sign in with the administrator password you
+just set. Community requires a second factor for the first administrator.
+Enroll a TOTP authenticator and save the recovery codes securely. You do
+not need an activation code.
 
 Check the installed service with:
 
@@ -83,6 +91,17 @@ failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run
 installer over partial state; it refuses an existing installation to protect it.
 The launcher removes temporary downloads on normal exit. The installed
 executable is `/usr/local/bin/gonetik`.
+
+### Back up your first router
+
+Open **Devices → Add device** to connect a lab router. Follow the
+[illustrated first backup guide](docs/first-backup.md) to provision SSH,
+capture a plain configuration and schedule a nightly check for one router.
+
+![Community device page showing the example router edge-lab and its first plain snapshot](docs/images/first-backup.png)
+
+A successful check can reuse an unchanged snapshot. Compare **Taken** with
+**Last checked** and confirm the run in **Tasks → Jobs**.
 
 ### Offline and unattended installation
 
