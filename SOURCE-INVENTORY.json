@@ -22,8 +22,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "3940109dd72c27d0e242b4381a9df3fa56bcd2a80fe5e1e4a0843843273bf73d",
-      "bytes": 8221,
+      "sha256": "a1f4ab699c6b48fad6bb11615661a890023889e3e085f66556f25e7f1d572bab",
+      "bytes": 8412,
       "first_party": true
     },
     {
@@ -792,6 +792,12 @@
       "path": "docs/install.md",
       "sha256": "073cefcf348b1f56f47d988084f1f83ec8cf0991c5ac3e0b63add0d60358992f",
       "bytes": 1882,
+      "first_party": true
+    },
+    {
+      "path": "docs/proxmox.md",
+      "sha256": "d958e76d6eb18de14eb8079d073ade7d39e45309acfdd7eea7e59aac13e061c1",
+      "bytes": 3798,
       "first_party": true
     },
     {
@@ -5763,6 +5769,12 @@
       "first_party": true
     },
     {
+      "path": "proxmox.py",
+      "sha256": "1d248c0fd1817feb997fba7f413603862dc872849908fe78d95791638ae5a2d3",
+      "bytes": 9358,
+      "first_party": true
+    },
+    {
       "path": "release-public-key.txt",
       "sha256": "9da3bdfa9831b20644b39174a8ec801022057c4352a4d85c2e0cd494171f9a7d",
       "bytes": 45,
@@ -5776,8 +5788,8 @@
     },
     {
       "path": "scripts/community/release_test.py",
-      "sha256": "4da718c7a14feb16c13c2e1906bfceeca6c3e0ecaba30b8bdc67c57da197d7d7",
-      "bytes": 5115,
+      "sha256": "6d1dfd8d326e1d57c71e6d3dc5e032de73b8424501a117ffd689f92fa88ea6fd",
+      "bytes": 9279,
       "first_party": true
     }
   ]

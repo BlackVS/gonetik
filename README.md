@@ -8,6 +8,10 @@ CLI, API and MCP. It requires no activation or licensing service.
 
 ## Install a ready-made release
 
+**Creating a new container on Proxmox VE?** Use the
+[Gonetik LXC installer](docs/proxmox.md) from the node shell.
+For an existing empty container or VM, follow the guest instructions below.
+
 You do not need Go, Git or a source build. Use a fresh **Debian 13 amd64** VM
 or unprivileged LXC with systemd, at least 1 GiB RAM and enough disk for your
 backups (8 GiB is a useful starting point). Docker and LXC nesting are not
