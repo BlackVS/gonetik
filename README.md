@@ -35,10 +35,10 @@ the download prerequisites:
 apt-get update && apt-get install -y ca-certificates curl python3 openssl
 ```
 
-Paste this one line in the root shell for **Community v0.20.1**.
+Paste this one line in the root shell for **Community v0.20.2**.
 
 ```sh
-(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.20.1)
+(f=$(mktemp /root/gonetik.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/install.py -o "$f" && echo "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140  $f" | sha256sum -c - && python3 -I "$f" v0.20.2)
 ```
 
 This command trusts the reviewed README and GitHub HTTPS. It checks the
@@ -90,7 +90,7 @@ gonetik --version
 gonetik edition
 ```
 
-Expect `enabled`, `active`, version `v0.20.1` and edition `community`. For a startup
+Expect `enabled`, `active`, version `v0.20.2` and edition `community`. For a startup
 failure, inspect `journalctl -u gonetik --no-pager -n 80`. Do not repeatedly run the
 installer over partial state; it refuses an existing installation to protect it.
 The launcher removes temporary downloads on normal exit. The installed
@@ -109,8 +109,8 @@ A successful check can reuse an unchanged snapshot. Compare **Taken** with
 
 ### Offline and unattended installation
 
-For [v0.20.1 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.20.1/gonetik-community-linux-amd64),
-the binary SHA-256 is `ac8f4a4c31bacc8b652fcb8ac9d0228d9351f16ceeb0acc5251a1aff2cb2421e`.
+For [v0.20.2 Linux amd64](https://github.com/BlackVS/gonetik/releases/download/v0.20.2/gonetik-community-linux-amd64),
+the binary SHA-256 is `f45bae1ad3c0b4bf830d9f60ea501ff07afecd2d2de73ed0dada95822d46c030`.
 For an offline host, transfer the same verified binary from a connected machine,
 repeat the pinned hash check on the destination, then run its `install` wizard.
 The host needs the system packages already installed; the wizard itself performs

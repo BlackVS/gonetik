@@ -18,12 +18,12 @@ Debian 13 container. If you already have a clean VM or LXC, use the
 
 ## Create the container
 
-Paste this line for **Community v0.20.1**. It checks the host script against
+Paste this line for **Community v0.20.2**. It checks the host script against
 the digest below before running it. Review [the script](../proxmox.py) first
 if you wish. Stop if verification fails.
 
 ```bash
-(f=$(mktemp /root/gonetik-pve.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --proto '=https' --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/proxmox.py -o "$f" && echo "1d248c0fd1817feb997fba7f413603862dc872849908fe78d95791638ae5a2d3  $f" | sha256sum -c - && python3 -I "$f")
+(f=$(mktemp /root/gonetik-pve.XXXXXXXX) && trap 'rm -f "$f"' EXIT && curl -qfsS --proto '=https' --max-time 60 --max-filesize 32768 https://raw.githubusercontent.com/BlackVS/gonetik/main/proxmox.py -o "$f" && echo "fc9ace8b800ba3cdbb19b55b4bb28978739ffd34c0a949ac8f805415839c9b65  $f" | sha256sum -c - && python3 -I "$f")
 ```
 
 1. Press **Enter** for the next free ID, `gonetik-community`, 2 cores,
