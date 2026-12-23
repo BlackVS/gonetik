@@ -96,6 +96,14 @@
 	});
 	window.addEventListener("pageshow", updateProviderFields);
 
+	// Native validation runs before submit. Reveal the control synchronously
+	// so the browser can focus it and display its own validation message.
+	document.addEventListener("invalid", function (event) {
+		if (event.target.matches("#upgrade-custom-source input[name=repository]")) {
+			event.target.closest("details").open = true;
+		}
+	}, true);
+
 	var upgradeBaseline = new WeakMap();
 	function updateUpgradeControls() {
 		var form = document.getElementById("upgrade-settings");

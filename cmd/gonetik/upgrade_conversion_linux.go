@@ -52,13 +52,13 @@ func (h *upgradeHost) prepareCandidate(ctx context.Context, c selfupdate.Candida
 	return c, nil
 }
 
-func (h *upgradeHost) TransitionState(ctx context.Context, c selfupdate.Candidate) error {
+func (h *upgradeHost) TransitionState(ctx context.Context, c selfupdate.Candidate) (unchanged bool, err error) {
 	if c.Transition == nil || c.Transition.Digest != h.statePlan.Digest {
-		return errors.New("missing confirmed edition state preview")
+		return true, errors.New("missing confirmed edition state preview")
 	}
 	db, err := upgradeDatabase(false)
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer db.Close()
 	return sqlite.ApplyEditionState(ctx, db, h.stateOwner, h.statePlan, c.Release.SchemaMin, c.Release.SchemaMax, h.require2FA)

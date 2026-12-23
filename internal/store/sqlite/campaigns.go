@@ -165,7 +165,7 @@ func (s *Store) RecordCampaignFirmware(ctx context.Context, campaignID, deviceID
 	if _, err = tx.ExecContext(ctx, `UPDATE update_campaign_devices SET firmware_version = ? WHERE campaign_id = ? AND device_id = ?`, version, campaignID, deviceID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE devices SET firmware_current = ?, firmware_available = ? WHERE id = ?`, version, version, deviceID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE devices SET firmware_last_known = '', firmware_current = ?, firmware_available = ? WHERE id = ?`, version, version, deviceID); err != nil {
 		return err
 	}
 	return tx.Commit()

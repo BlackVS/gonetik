@@ -16,6 +16,35 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
+func TestBrowserHistoricalFirmware(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			var st *sqlite.Store
+			c := context.Background()
+			ctx, base := browserOpen(t, width, 1000, "/ui/", func(s *sqlite.Store) {
+				st = s
+				id, err := s.CreateDevice(c, domain.Device{Name: "router", Address: "192.0.2.1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = s.RecordDeviceUpdateCheck(c, id, "7.25", "7.25", "stable", "7.24", "7.25", false); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err := chromedp.Run(ctx, chromedp.Navigate(base+"/ui/devices/1"), chromedp.WaitReady("#device-versions [name=firmware_target]", chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.UpdateDeviceFacts(c, 1, domain.Device{OSVersion: "7.25"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := chromedp.Run(ctx, chromedp.Click("#tabbtn-upd", chromedp.ByQuery),
+				chromedp.Poll(`['#device-versions','#tab-upd'].every(s=>document.querySelector(s).textContent.includes('Last known 7.24')) && !document.querySelector('[name=firmware_target]') && document.documentElement.scrollWidth<=innerWidth`, nil)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestBrowserUpdateFlow(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

@@ -146,14 +146,27 @@ func (s *session) DownloadInstall(ctx context.Context) error {
 // fields simply stay empty — firmware info must never fail an update check.
 func (s *session) fillFirmware(ctx context.Context, info *driver.UpdateInfo) {
 	out, err := s.runner.Run(ctx, "/system/routerboard/print")
-	if err != nil {
-		return // no /system/routerboard menu → CHR/x86
+	if err == nil {
+		rb := rosparse.ParseKV(out)
+		info.FirmwareCurrent, info.FirmwareUpgrade = boardVersions(rb)
+		info.FirmwareUnsupported = strings.EqualFold(strings.TrimSpace(rb["routerboard"]), "no")
 	}
-	info.FirmwareCurrent, info.FirmwareUpgrade = boardVersions(rosparse.ParseKV(out))
+	// A failed read alone cannot distinguish a permissions error from CHR.
+	if info.FirmwareCurrent != "" || info.FirmwareUnsupported || ctx.Err() != nil {
+		return
+	}
+	if resource, err := s.runner.Run(ctx, "/system/resource/print"); err == nil {
+		info.FirmwareUnsupported = boardless(rosparse.ParseKV(resource)["board-name"])
+	}
+}
+
+func boardless(name string) bool {
+	board := strings.ToLower(strings.TrimSpace(name))
+	return board == "chr" || strings.HasPrefix(board, "chr ") || board == "x86"
 }
 
 func boardVersions(kv map[string]string) (string, string) {
-	if !strings.EqualFold(kv["routerboard"], "yes") || kv["current-firmware"] == "" {
+	if !strings.EqualFold(strings.TrimSpace(kv["routerboard"]), "yes") || kv["current-firmware"] == "" {
 		return "", ""
 	}
 	return kv["current-firmware"], kv["upgrade-firmware"]
@@ -165,8 +178,7 @@ func (s *session) FirmwareStatus(ctx context.Context) (driver.FirmwareStatus, er
 	out, err := s.runner.Run(ctx, "/system/routerboard/print")
 	if err != nil {
 		facts, factsErr := s.Facts(ctx)
-		board := strings.ToLower(strings.TrimSpace(facts.Board))
-		if factsErr == nil && (board == "chr" || strings.HasPrefix(board, "chr ") || board == "x86") {
+		if factsErr == nil && boardless(facts.Board) {
 			return driver.FirmwareStatus{}, nil
 		}
 		return driver.FirmwareStatus{}, fmt.Errorf("read RouterBOARD firmware: %w", err)

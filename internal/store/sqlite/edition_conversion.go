@@ -185,15 +185,25 @@ func inspectEditionTx(ctx context.Context, tx *sql.Tx, from, to, lo, hi string, 
 
 // ApplyEditionState requires the updater's existing exclusive owner and a
 // complete verified rollback. It does not open a second state owner or migrate.
-func ApplyEditionState(ctx context.Context, db *sql.DB, owner *stateaccess.Owner, plan EditionPlan, lo, hi string, require2FA bool) error {
+// On failure, unchanged is true only before a transaction starts or after
+// an explicit successful rollback. Commit errors are always uncertain.
+func ApplyEditionState(ctx context.Context, db *sql.DB, owner *stateaccess.Owner, plan EditionPlan, lo, hi string, require2FA bool) (unchanged bool, err error) {
 	if owner == nil || !owner.Exclusive() {
-		return errors.New("edition conversion requires exclusive stopped-state ownership")
+		return true, errors.New("edition conversion requires exclusive stopped-state ownership")
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer tx.Rollback()
+	if err = applyEditionTx(ctx, tx, plan, lo, hi, require2FA); err != nil {
+		rollbackErr := tx.Rollback()
+		return rollbackErr == nil, errors.Join(err, rollbackErr)
+	}
+	return false, tx.Commit()
+}
+
+func applyEditionTx(ctx context.Context, tx *sql.Tx, plan EditionPlan, lo, hi string, require2FA bool) error {
 	observed, err := inspectEditionTx(ctx, tx, plan.From, plan.To, lo, hi, require2FA)
 	if err != nil {
 		return err
@@ -222,5 +232,5 @@ func ApplyEditionState(ctx context.Context, db *sql.DB, owner *stateaccess.Owner
 	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_log(at,actor,action,detail,mutating) VALUES(?,'updater','edition.transition',?,1)`, now(), detail); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }

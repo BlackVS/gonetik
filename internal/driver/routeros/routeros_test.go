@@ -258,3 +258,26 @@ func TestFactsFirmware(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardReadEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		board, reply, current string
+		unsupported           bool
+	}{
+		{"CCR", "", "", false}, {"CCR", "routerboard: yes\nupgrade-firmware: 7.26", "", false},
+		{"CCR", "routerboard: NO", "", true}, {"CHR QEMU", "", "", true}, {"x86", "", "", true},
+		{"CCR", "routerboard: yes\ncurrent-firmware: 7.25", "7.25", false},
+	} {
+		out := map[string]string{"/system/resource/print": " board-name: " + tc.board}
+		if tc.reply != "" {
+			out["/system/routerboard/print"] = " " + strings.ReplaceAll(tc.reply, "\n", "\n ")
+		}
+		s := &session{runner: fakeRunner{t, out}}
+		f, err := s.Facts(context.Background())
+		var u driver.UpdateInfo
+		s.fillFirmware(context.Background(), &u)
+		if err != nil || f.FirmwareUnsupported != tc.unsupported || u.FirmwareUnsupported != tc.unsupported || f.FirmwareCurrent != tc.current || u.FirmwareCurrent != tc.current {
+			t.Fatalf("%+v: facts %+v, update %+v, err %v", tc, f, u, err)
+		}
+	}
+}

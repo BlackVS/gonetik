@@ -623,6 +623,8 @@ pre.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none
 #gonetik-upgrade .btn:disabled { opacity: .45; cursor: not-allowed; }
 #upgrade-custom-source { margin-top: 0; }
 #upgrade-custom-source[hidden] { display: none; }
+#upgrade-custom-source .repository-error { display: none; }
+#upgrade-custom-source:not([open]):has(input[name="repository"]:invalid:not(:placeholder-shown)) .repository-error { display: block; }
 .upgrade-actions { margin-block: 6px; }
 .upgrade-changelog summary { cursor: pointer; color: var(--accent); }
 .upgrade-notes {

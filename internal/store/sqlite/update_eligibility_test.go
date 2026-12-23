@@ -120,3 +120,52 @@ func TestManualUpgradeFacts(t *testing.T) {
 	}
 	refresh("7.25.3", "", "")
 }
+
+func TestFirmwareHistoryTransitions(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	for _, prior := range []string{"unknown", "live", "historical"} {
+		for _, next := range []struct {
+			name, current, bundle string
+			unsupported           bool
+		}{
+			{"complete", "7.25", "7.26", false}, {"current only", "7.25", "", false}, {"missing", "", "", false}, {"unsupported", "", "", true},
+		} {
+			for _, path := range []string{"facts", "check"} {
+				t.Run(prior+"/"+next.name+"/"+path, func(t *testing.T) {
+					id, err := s.CreateDevice(ctx, domain.Device{Name: t.Name(), Address: "x"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if prior != "unknown" {
+						if err = s.RecordDeviceUpdateCheck(ctx, id, "7.25", "7.26", "stable", "7.24", "7.25", true); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if prior == "historical" {
+						if err = s.RecordDeviceUpdateCheck(ctx, id, "7.25", "7.25", "testing", "", "", false); err != nil {
+							t.Fatal(err)
+						}
+					}
+					d := domain.Device{OSVersion: "7.25", FirmwareCurrent: next.current, FirmwareAvailable: next.bundle}
+					if path == "facts" {
+						err = s.RecordDeviceFacts(ctx, id, d, next.unsupported)
+					} else {
+						err = s.RecordDeviceVersions(ctx, id, d, next.unsupported)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := s.GetDevice(ctx, id)
+					last := ""
+					if prior != "unknown" && next.name == "missing" {
+						last = "7.24"
+					}
+					if err != nil || got.FirmwareCurrent != next.current || got.FirmwareAvailable != next.bundle || got.FirmwareLastKnown != last {
+						t.Fatalf("got current %q, bundle %q, history %q, error %v", got.FirmwareCurrent, got.FirmwareAvailable, got.FirmwareLastKnown, err)
+					}
+				})
+			}
+		}
+	}
+}

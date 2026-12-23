@@ -4,6 +4,9 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/BlackVS/gonetik/internal/domain"
 )
 
 func conversionFixture(t *testing.T) (*Store, string) {
@@ -47,10 +50,10 @@ func TestEditionConversionPreservesStateAndDoesNotResume(t *testing.T) {
 	if len(plan.Schedules) != 2 || plan.StorageMonitors != 1 || plan.PendingStorage != 1 {
 		t.Fatalf("preview: %+v", plan)
 	}
-	if err = ApplyEditionState(ctx, s.db, nil, plan, lo, hi, true); err == nil {
+	if _, err = ApplyEditionState(ctx, s.db, nil, plan, lo, hi, true); err == nil {
 		t.Fatal("conversion without exclusive owner")
 	}
-	if err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err != nil {
+	if _, err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err != nil {
 		t.Fatal(err)
 	}
 	var enabled int
@@ -73,7 +76,7 @@ func TestEditionConversionPreservesStateAndDoesNotResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = ApplyEditionState(ctx, s.db, s.owner, back, lo, hi, true); err != nil {
+	if _, err = ApplyEditionState(ctx, s.db, s.owner, back, lo, hi, true); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.db.QueryRow(`SELECT sum(enabled) FROM job_definitions`).Scan(&enabled); err != nil || enabled != 1 {
@@ -103,7 +106,7 @@ func TestEditionConversionRejectsChangedPlanAndCustody(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE job_definitions SET params='{"changed":true}' WHERE kind='external_copy'`); err != nil {
 		t.Fatal(err)
 	}
-	if err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil {
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil || !unchanged {
 		t.Fatal("accepted stale plan")
 	}
 	if _, err = s.db.Exec(`INSERT INTO external_copies(run_id,device_id,definition_id,destination_id,operation_id,intent) VALUES(1,1,1,1,'fixture','{}')`); err != nil {
@@ -125,7 +128,7 @@ func TestEditionConversionRollsBackSuspensionOnFailure(t *testing.T) {
 	if _, err = s.db.Exec(`CREATE TRIGGER reject_conversion BEFORE INSERT ON audit_log WHEN NEW.action='edition.transition' BEGIN SELECT RAISE(ABORT,'fixture'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil {
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil || !unchanged {
 		t.Fatal("ignored failed transaction")
 	}
 	after, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
@@ -157,11 +160,151 @@ func TestEditionConversionRejectsReplacementDelivery(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE s3_alerts SET recipient='email:replacement'`); err != nil {
 		t.Fatal(err)
 	}
-	if err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil {
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil || !unchanged {
 		t.Fatal("accepted changed recipient with identical delivery count")
 	}
 	var edition string
 	if err = s.db.QueryRow(`SELECT edition FROM installation_edition`).Scan(&edition); err != nil || edition != "pro" {
 		t.Fatal("rejected preview changed edition", err)
+	}
+}
+
+func TestConversionWebhookLease(t *testing.T) {
+	for _, dest := range []string{"webhook", "webhook:v1:fixture"} {
+		t.Run(dest, func(t *testing.T) {
+			s, _ := conversionFixture(t)
+			device, def := alertFixture(t, s)
+			finishAlertRun(t, s, device, def, domain.JobConfigBackup, domain.JobFailed)
+			ctx := context.Background()
+			if err := s.RouteBackupAlerts(ctx, []string{dest}); err != nil {
+				t.Fatal(err)
+			}
+			lo, hi := SupportedSchemaRange()
+			plan, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
+			if err != nil || plan.PendingWebhook != 1 {
+				t.Fatal(plan, err)
+			}
+			if _, err = s.ClaimBackupAlertDelivery(ctx, dest, "sender", time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true)
+			if !unchanged || err == nil {
+				t.Fatal("active lease must roll back", err)
+			}
+			if _, err = s.db.Exec("UPDATE backup_alert_deliveries SET lease_until='2000-01-01T00:00:00Z'"); err != nil {
+				t.Fatal(err)
+			}
+			if unchanged, err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err != nil || unchanged {
+				t.Fatal(err)
+			}
+			rows, err := s.ListBackupAlertDeliveries(ctx, 10)
+			if err != nil || len(rows) != 1 || rows[0].DeliveryState != "suspended" {
+				t.Fatal(rows, err)
+			}
+		})
+	}
+}
+
+func TestConversionUncertainTransaction(t *testing.T) {
+	for _, action := range []string{"rollback", "commit"} {
+		t.Run(action, func(t *testing.T) {
+			s, _ := conversionFixture(t)
+			ctx := context.Background()
+			lo, hi := SupportedSchemaRange()
+			plan, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Force the explicit Rollback call to fail, or defer a constraint until Commit.
+			sql := "CREATE TRIGGER abort_conversion BEFORE UPDATE ON installation_edition BEGIN SELECT RAISE(ROLLBACK,'fixture'); END"
+			if action == "commit" {
+				sql = "CREATE TABLE deferred_failure(id INTEGER REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER fail_commit BEFORE UPDATE ON installation_edition BEGIN INSERT INTO deferred_failure VALUES(-1); END"
+			}
+			if _, err = s.db.Exec(sql); err != nil {
+				t.Fatal(err)
+			}
+			if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil || unchanged {
+				t.Fatalf("uncertain %s: unchanged=%t err=%v", action, unchanged, err)
+			}
+		})
+	}
+}
+
+func TestConversionLeaseBoundaries(t *testing.T) {
+	ctx := context.Background()
+	lo, hi := SupportedSchemaRange()
+	for _, queue := range []string{"security", "storage"} {
+		t.Run(queue, func(t *testing.T) {
+			s, _ := conversionFixture(t)
+			device, _ := alertFixture(t, s)
+			if queue == "security" {
+				if _, err := s.db.Exec("INSERT INTO security_deliveries(device_id,destination,lease_token,lease_until) VALUES(?,'webhook:fixture','sender','2099-01-01T00:00:00.000000000Z')", device); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := s.db.Exec("UPDATE s3_alerts SET delivery_state='sending',recipient='webhook:fixture',lease_owner='sender',lease_until=4070908800"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true)
+			if queue == "security" {
+				if !unchanged || err == nil {
+					t.Fatal("live security lease", err)
+				}
+				if _, err = s.db.Exec("UPDATE security_deliveries SET lease_until='2000-01-01T00:00:00.000000000Z'"); err != nil {
+					t.Fatal(err)
+				}
+				unchanged, err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true)
+			}
+			if err != nil || unchanged {
+				t.Fatal("conversion did not complete", err)
+			}
+			var state string
+			if err = s.db.QueryRow("SELECT delivery_state FROM s3_alerts").Scan(&state); err != nil || state != "suspended" {
+				t.Fatal(state, err)
+			}
+		})
+	}
+}
+
+func TestConversionCancelledBeforeBegin(t *testing.T) {
+	s, _ := conversionFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	lo, hi := SupportedSchemaRange()
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, EditionPlan{}, lo, hi, true); !unchanged || err == nil {
+		t.Fatal(unchanged, err)
+	}
+}
+
+func TestConversionDeliveryCompletedAfterPreview(t *testing.T) {
+	s, _ := conversionFixture(t)
+	ctx := context.Background()
+	lo, hi := SupportedSchemaRange()
+	preview := func() EditionPlan {
+		t.Helper()
+		plan, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	plan := preview()
+	if _, err := s.db.Exec("UPDATE s3_alerts SET delivery_state='sent'"); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); !unchanged || err == nil {
+		t.Fatal("delivery change did not refuse cleanly", err)
+	}
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, preview(), lo, hi, true); unchanged || err != nil {
+		t.Fatal("new preview rejected", err)
+	}
+	var state string
+	if err := s.db.QueryRow("SELECT delivery_state FROM s3_alerts").Scan(&state); err != nil || state != "sent" {
+		t.Fatal(state, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,32 +15,39 @@ import (
 type conversionHost struct {
 	transactionHost
 	converted bool
+	refuse    bool
 }
 
-func (h *conversionHost) TransitionState(_ context.Context, c Candidate) error {
+func (h *conversionHost) TransitionState(_ context.Context, c Candidate) (bool, error) {
 	if h.active || !h.locked {
-		return errors.New("conversion without exclusive stopped state")
+		return false, errors.New("conversion without exclusive stopped state")
 	}
 	op, err := ReadOperation(filepath.Join(h.dir, "upgrade"))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if op.Phase != "converting" || !op.StateMutation {
-		return errors.New("conversion intent was not durable")
+		return false, errors.New("conversion intent was not durable")
 	}
 	backup, err := os.ReadFile(filepath.Join(op.BackupDir, "old-binary"))
 	if err != nil || string(backup) != "old" {
-		return errors.New("missing verified rollback")
+		return false, errors.New("missing verified rollback")
+	}
+	if h.fail == "uncertain" {
+		return false, errors.New("preview changed")
+	}
+	if h.refuse {
+		return true, errors.New("preview changed")
 	}
 	h.converted = true
 	if h.fail == "convert" {
-		return errors.New("conversion interrupted after state commit")
+		return false, errors.New("conversion interrupted after state commit")
 	}
-	return nil
+	return false, nil
 }
 
 func TestEditionConversionTransactionBoundaries(t *testing.T) {
-	for _, failure := range []string{"", "backup", "convert", "replace", "start", "health"} {
+	for _, failure := range []string{"", "backup", "uncertain", "convert", "replace", "start", "health"} {
 		t.Run(failure, func(t *testing.T) {
 			dir := t.TempDir()
 			host := &conversionHost{transactionHost: transactionHost{dir: dir, active: true, fail: failure}}
@@ -66,7 +74,7 @@ func TestEditionConversionTransactionBoundaries(t *testing.T) {
 					t.Fatal("backup failure changed state or prevented safe restart")
 				}
 			} else {
-				if !host.converted || !stored.StateMutation {
+				if host.converted != (failure != "uncertain") || !stored.StateMutation {
 					t.Fatal("missing conversion")
 				}
 				if failure != "" && (host.active || op.Phase != "recovery_required") {
@@ -109,5 +117,67 @@ func TestEditionConversionRecoveryBoundaries(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type failedRelease struct{ io.Closer }
+
+func (f failedRelease) Close() error {
+	return errors.Join(f.Closer.Close(), errors.New("unlock failed"))
+}
+
+func (h *conversionHost) LockState(ctx context.Context) (io.Closer, error) {
+	guard, err := h.transactionHost.LockState(ctx)
+	if h.fail == "unlock" {
+		return failedRelease{guard}, err
+	}
+	return guard, err
+}
+
+func TestRefusedConversionRecovery(t *testing.T) {
+	for _, failure := range []string{"", "start", "health", "unlock"} {
+		t.Run("restart-"+failure, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			dir := filepath.Join(root, "upgrade")
+			h := &conversionHost{transactionHost: transactionHost{dir: root, active: true, fail: failure}, refuse: true}
+			installed := filepath.Join(root, "installed")
+			if err := os.WriteFile(installed, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c := Candidate{Release: Manifest{Version: "v0.9.0"}, Transition: &Transition{From: "pro", To: "home", Digest: strings.Repeat("a", 64)}}
+			op, err := Apply(ctx, dir, c, h)
+			if err == nil || h.converted || h.locked || h.active != (failure == "") {
+				t.Fatalf("refusal: %+v %v", op, err)
+			}
+			for _, file := range []string{installed, filepath.Join(op.BackupDir, "old-binary")} {
+				if b, err := os.ReadFile(file); err != nil || string(b) != "old" {
+					t.Fatal("lost original", err)
+				}
+			}
+			stored, err := ReadOperation(dir)
+			if err != nil || stored.StateMutation || stored.Finished.IsZero() || stored.Error == "" {
+				t.Fatal("invalid refusal journal", stored, err)
+			}
+			if failure != "" {
+				if stored.Phase != "recovery_required" || !stored.RecoveryPrevious {
+					t.Fatal(stored)
+				}
+				h.fail = ""
+				stored, err = Recover(ctx, dir, h)
+				if err != nil || !h.active {
+					t.Fatal("previous identity recovery", err)
+				}
+			}
+			if stored.Phase != "failed_before_replace" {
+				t.Fatal(stored)
+			}
+			h.refuse = false
+			c.Transition.Digest = strings.Repeat("b", 64)
+			next, err := Apply(ctx, dir, c, h)
+			if err != nil || !h.converted || next.Phase != "completed" || next.ID == op.ID {
+				t.Fatal("fresh preview blocked", next, err)
+			}
+		})
 	}
 }

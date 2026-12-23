@@ -340,7 +340,7 @@ func nullID(id int64) any {
 
 const deviceCols = `id, instance_id, name, address, port, driver, COALESCE(credential_id, 0), status, tags,
 	os_version, board, serial, arch, last_seen_at, latest_version, update_available,
-	update_checked_at, audit_fingerprint, created_at, updated_at, update_channel, firmware_current, firmware_available`
+	update_checked_at, audit_fingerprint, created_at, updated_at, update_channel, firmware_current, firmware_available, firmware_last_known`
 
 func scanDevice(row interface{ Scan(...any) error }) (domain.Device, error) {
 	var d domain.Device
@@ -349,7 +349,7 @@ func scanDevice(row interface{ Scan(...any) error }) (domain.Device, error) {
 	var created, updated string
 	err := row.Scan(&d.ID, &d.InstanceID, &d.Name, &d.Address, &d.Port, &d.Driver, &d.CredentialID,
 		&d.Status, &tags, &d.OSVersion, &d.Board, &d.Serial, &d.Arch,
-		&lastSeen, &d.LatestVersion, &d.UpdateAvailable, &updateChecked, &d.AuditFingerprint, &created, &updated, &d.UpdateChannel, &d.FirmwareCurrent, &d.FirmwareAvailable)
+		&lastSeen, &d.LatestVersion, &d.UpdateAvailable, &updateChecked, &d.AuditFingerprint, &created, &updated, &d.UpdateChannel, &d.FirmwareCurrent, &d.FirmwareAvailable, &d.FirmwareLastKnown)
 	if err != nil {
 		return d, err
 	}
@@ -393,17 +393,28 @@ func (s *Store) ListDevices(ctx context.Context) ([]domain.Device, error) {
 	return out, rows.Err()
 }
 
+// SQLite evaluates all assignments against the previous row. Move a lost
+// reading to history atomically, never carrying the old offer forward.
+const firmwareColumns = `firmware_last_known = CASE WHEN ? THEN ''
+    ELSE COALESCE(NULLIF(firmware_current, ''), firmware_last_known) END,
+    firmware_current = ?, firmware_available = ?`
+
 // UpdateDeviceFacts records a successful connect: facts + status=up.
 func (s *Store) UpdateDeviceFacts(ctx context.Context, id int64, f domain.Device) error {
+	return s.RecordDeviceFacts(ctx, id, f, false)
+}
+
+// RecordDeviceFacts also handles a positive indication of unsupported hardware.
+func (s *Store) RecordDeviceFacts(ctx context.Context, id int64, f domain.Device, unsupported bool) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE devices SET status = ?, os_version = ?, board = ?, serial = ?, arch = ?,
-		 firmware_current = ?, firmware_available = ?,
+		 `+firmwareColumns+`,
 		 latest_version = CASE WHEN os_version = ? THEN latest_version ELSE '' END,
 		 update_available = CASE WHEN os_version = ? THEN update_available ELSE 0 END,
 		 update_channel = CASE WHEN os_version = ? THEN update_channel ELSE '' END,
 		 update_checked_at = CASE WHEN os_version = ? THEN update_checked_at END,
 		 last_seen_at = ?, updated_at = ? WHERE id = ?`,
-		domain.StatusUp, f.OSVersion, f.Board, f.Serial, f.Arch, f.FirmwareCurrent, f.FirmwareAvailable,
+		domain.StatusUp, f.OSVersion, f.Board, f.Serial, f.Arch, unsupported || f.FirmwareCurrent != "", f.FirmwareCurrent, f.FirmwareAvailable,
 		f.OSVersion, f.OSVersion, f.OSVersion, f.OSVersion, now(), now(), id)
 	return err
 }
@@ -513,14 +524,21 @@ func (s *Store) deleteDevice(ctx context.Context, id int64) error {
 // Version-only results discard firmware metadata from the previous OS bundle.
 func (s *Store) SetDeviceUpdateStatus(ctx context.Context, id int64, latest string, available bool) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE devices SET latest_version = ?, update_available = ?, update_checked_at = ?, firmware_current = '', firmware_available = '',
+		`UPDATE devices SET latest_version = ?, update_available = ?, update_checked_at = ?, firmware_last_known = COALESCE(NULLIF(firmware_current, ''), firmware_last_known), firmware_current = '', firmware_available = '',
 		 updated_at = ? WHERE id = ?`, latest, available, now(), now(), id)
 	return err
 }
 
 // RecordDeviceUpdateCheck records the versions observed together by a live check.
 func (s *Store) RecordDeviceUpdateCheck(ctx context.Context, id int64, installed, latest, channel, firmware, firmwareAvailable string, available bool) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE devices SET os_version = ?, latest_version = ?, update_channel = ?, firmware_current = ?, firmware_available = ?, update_available = ?, update_checked_at = ?, updated_at = ? WHERE id = ?`, installed, latest, channel, firmware, firmwareAvailable, available, now(), now(), id)
+	return s.RecordDeviceVersions(ctx, id, domain.Device{OSVersion: installed, LatestVersion: latest, UpdateChannel: channel, FirmwareCurrent: firmware, FirmwareAvailable: firmwareAvailable, UpdateAvailable: available}, false)
+}
+
+// RecordDeviceVersions records package and firmware evidence in one observation.
+func (s *Store) RecordDeviceVersions(ctx context.Context, id int64, f domain.Device, unsupported bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE devices SET os_version = ?, latest_version = ?, update_channel = ?, `+firmwareColumns+`,
+        update_available = ?, update_checked_at = ?, updated_at = ? WHERE id = ?`,
+		f.OSVersion, f.LatestVersion, f.UpdateChannel, unsupported || f.FirmwareCurrent != "", f.FirmwareCurrent, f.FirmwareAvailable, f.UpdateAvailable, now(), now(), id)
 	return err
 }
 

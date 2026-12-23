@@ -149,7 +149,7 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{$u.Status.Revision}}">
 <label>Update source <select name="source" aria-describedby="upgrade-source-help">{{if eq binaryEdition "Community"}}<option value="community" {{if eq $u.Source "community"}}selected{{end}}>Community</option>{{end}}<option value="custom" {{if eq $u.Source "custom"}}selected{{end}}>Custom source — advanced</option></select></label>
 <details id="upgrade-custom-source"{{if ne $u.Source "custom"}} hidden{{end}}>
-<summary>Advanced source settings</summary>
+<summary>Advanced source settings <span class="bad repository-error">Invalid Repository URL. Open to correct it.</span></summary>
 <p class="muted small">These settings apply only when Custom source is selected. Use them for a mirror or a repository migration.</p>
 <label>Repository type <select name="kind"><option value="gitea" {{if eq $u.Status.Kind "gitea"}}selected{{end}}>Gitea repository</option><option value="github" {{if eq $u.Status.Kind "github"}}selected{{end}}>Public GitHub repository</option><option value="directory" {{if eq $u.Status.Kind "directory"}}selected{{end}}>HTTPS release directory</option></select></label>
 <label>Repository URL <input type="url" name="repository" value="{{$u.Status.URL}}" placeholder="https://forge.example.com/owner/gonetik"></label>

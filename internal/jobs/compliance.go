@@ -99,6 +99,13 @@ func (e *Engine) CheckAndRecordDevice(ctx context.Context, dev domain.Device, ch
 	return e.checkDevice(ctx, dev, channel, true)
 }
 
+func (e *Engine) recordUpdate(ctx context.Context, id int64, info driver.UpdateInfo) error {
+	return e.Store.RecordDeviceVersions(ctx, id, domain.Device{
+		OSVersion: info.Installed, LatestVersion: info.Latest, UpdateChannel: info.Channel,
+		FirmwareCurrent: info.FirmwareCurrent, FirmwareAvailable: info.FirmwareUpgrade, UpdateAvailable: info.Available,
+	}, info.FirmwareUnsupported)
+}
+
 func (e *Engine) checkDevice(ctx context.Context, dev domain.Device, channel string, record bool) (UpdateStatus, error) {
 	ctx, release, err := e.claimDeviceForOp(ctx, dev.ID)
 	if err != nil {
@@ -130,7 +137,7 @@ func (e *Engine) checkDevice(ctx context.Context, dev domain.Device, channel str
 		return UpdateStatus{}, err
 	}
 	if record {
-		if err := e.Store.RecordDeviceUpdateCheck(ctx, dev.ID, info.Installed, info.Latest, info.Channel, info.FirmwareCurrent, info.FirmwareUpgrade, info.Available); err != nil {
+		if err := e.recordUpdate(ctx, dev.ID, info); err != nil {
 			return UpdateStatus{}, fmt.Errorf("could not save the update check: %w", err)
 		}
 	}

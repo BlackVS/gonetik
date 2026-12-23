@@ -625,6 +625,11 @@ func TestCampaignUpgradeFirmware(t *testing.T) {
 	if dev.OSVersion != target {
 		t.Fatalf("device facts version: %s", dev.OSVersion)
 	}
+	// This session verifies the target via FirmwareStatus, but Facts omits
+	// RouterBOARD. The verified value must survive as historical evidence.
+	if dev.FirmwareLastKnown != target || dev.FirmwareCurrent != "" || dev.FirmwareAvailable != "" {
+		t.Fatalf("unexpected post-verification evidence: %q %q %q", dev.FirmwareLastKnown, dev.FirmwareCurrent, dev.FirmwareAvailable)
+	}
 }
 
 func campaignStates(t *testing.T, st *sqlite.Store, campID int64) map[string]domain.CampaignDeviceState {

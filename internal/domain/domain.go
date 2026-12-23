@@ -42,6 +42,7 @@ type Device struct {
 	UpdateChannel     string
 	FirmwareCurrent   string
 	FirmwareAvailable string
+	FirmwareLastKnown string `json:",omitempty"` // Historical only. Never an update target.
 	UpdateAvailable   bool
 	UpdateCheckedAt   time.Time
 

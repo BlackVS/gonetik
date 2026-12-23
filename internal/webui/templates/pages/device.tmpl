@@ -231,8 +231,9 @@
 {{if .Data.CheckedAt.IsZero}}<p class="muted">Use Check now to look for RouterOS updates. Firmware comes from saved device facts.</p>{{else}}<p class="muted">Last successful RouterOS update check {{fmtTime .Data.CheckedAt}}. Firmware can also be refreshed with Refresh device facts.</p>{{end}}
 <table class="kv">
 	<tr><td>Installed</td><td>{{$d.OSVersion}}</td></tr>
+	{{with $d.FirmwareLastKnown}}<tr><td>RouterBOARD firmware</td><td>{{template "historical-firmware" .}} Use Check now or Refresh device facts to read it again.</td></tr>{{end}}
 	{{with .Data.Status}}
-	{{if not .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td class="muted">Check now to read firmware availability on supported hardware.</td></tr>{{end}}
+	{{if and (not .FirmwareCurrent) (not $d.FirmwareLastKnown)}}<tr><td>RouterBOARD firmware</td><td class="muted">Check now to read firmware availability on supported hardware.</td></tr>{{end}}
 	{{if not $.Data.CheckedAt.IsZero}}<tr><td>Latest{{if .Channel}} ({{.Channel}}){{end}}</td><td>{{.Latest}} {{if $.Data.OSUpdateAvailable}}<span class="pill pill-busy">available</span>{{else if and .Latest (eq .Installed .Latest)}}<span class="pill pill-ok">current at last check</span>{{else}}<span class="muted">No verified newer offer. Check now to refresh.</span>{{end}}</td></tr>{{end}}
 	{{if .FirmwareCurrent}}<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}{{if .FirmwareUpdateAvailable}} → {{.FirmwareUpgrade}} available{{else if eq .FirmwareCurrent .FirmwareUpgrade}} <span class="pill pill-ok">matches bundled firmware</span>{{end}}</td></tr>{{end}}
 	{{end}}
@@ -269,6 +270,8 @@
 {{end}}
 {{end}}
 
+{{define "historical-firmware"}}<span class="pill pill-busy">Last known</span> {{.}} <span class="muted">Current version unknown.</span>{{end}}
+
 {{define "device-version-rows"}}
 {{$d := .Data.Device}}{{$admin := .Admin}}{{$csrf := .CSRF}}
 			<tr><td>RouterOS</td><td>{{$d.OSVersion}}</td><td>
@@ -277,6 +280,7 @@
 				<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="target" value="{{.Latest}}">
 				<button class="btn btn-sm btn-warn device-version-action" aria-label="Update RouterOS to {{.Latest}}">Update to {{.Latest}}</button>
 			</form>{{end}}{{end}}</td></tr>
+			{{with $d.FirmwareLastKnown}}<tr><td>RouterBOARD firmware</td><td colspan="2">{{template "historical-firmware" .}}</td></tr>{{end}}
 			{{with .Data.Status}}{{if .FirmwareCurrent}}
 			<tr><td>RouterBOARD firmware</td><td>{{.FirmwareCurrent}}</td><td>
 			{{if and .FirmwareUpdateAvailable $admin}}

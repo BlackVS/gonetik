@@ -1,7 +1,7 @@
-# Gonetik Community v0.20.1
+# Gonetik Community v0.20.2
 
-### Changed
+### Fixed
 
-- Advanced source settings now appear directly below the custom update source in Settings → Instance.
-- Open a router from its name in the dashboard or job run history, including the filtered list of failed runs.
-- The audit log keeps each date and time together. DNS advice uses the color of the check result.
+- When a RouterBOARD firmware read fails, the device page shows the last known version if available. Refresh device facts or use Check now to confirm the current version. A historical version cannot trigger an update.
+- Settings → Instance reveals the custom repository URL field when validation fails, including when browser scripts are disabled.
+- If an edition conversion is refused before any changes and the previous service can safely resume, Gonetik restarts it.

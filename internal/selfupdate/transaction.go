@@ -28,7 +28,8 @@ type Host interface {
 
 // StateTransitionHost applies confirmed state changes after the complete backup.
 type StateTransitionHost interface {
-	TransitionState(context.Context, Candidate) error
+	// A true flag certifies that the failed attempt left the state intact.
+	TransitionState(context.Context, Candidate) (unchanged bool, err error)
 }
 
 type Operation struct {
@@ -124,9 +125,12 @@ func Apply(ctx context.Context, dir string, candidate Candidate, host Host) (ope
 	}
 	var guard io.Closer
 	stopRequested, replacementPossible := false, false
+	conversionRefused := false
 	defer func() {
+		var releaseErr error
 		if guard != nil {
-			result = errors.Join(result, guard.Close())
+			releaseErr = guard.Close()
+			result = errors.Join(result, releaseErr)
 		}
 		if result == nil {
 			return
@@ -141,7 +145,19 @@ func Apply(ctx context.Context, dir string, candidate Candidate, host Host) (ope
 		} else {
 			operation.Phase = "failed_before_replace"
 			if stopRequested {
-				if restartErr := host.Start(cleanup); restartErr != nil {
+				var restartErr error
+				if conversionRefused && releaseErr != nil {
+					restartErr = errors.New("could not release state ownership before restart")
+				} else {
+					restartErr = host.Start(cleanup)
+				}
+				if conversionRefused && restartErr == nil {
+					restartErr = host.Health(cleanup, operation.Previous)
+					if restartErr != nil {
+						restartErr = errors.Join(restartErr, host.Stop(cleanup))
+					}
+				}
+				if restartErr != nil {
 					result = errors.Join(result, restartErr)
 					operation.Phase = "recovery_required"
 					operation.RecoveryPrevious = true
@@ -182,8 +198,19 @@ func Apply(ctx context.Context, dir string, candidate Candidate, host Host) (ope
 			return operation, err
 		}
 		replacementPossible = true
-		if err = converter.TransitionState(ctx, candidate); err != nil {
-			return operation, err
+		unchanged, conversionErr := converter.TransitionState(ctx, candidate)
+		if conversionErr != nil {
+			if unchanged {
+				// Return to the durable pre-conversion boundary before restarting.
+				operation.StateMutation = false
+				if err = phase("backup_verified"); err != nil {
+					operation.StateMutation = true
+					return operation, errors.Join(conversionErr, err)
+				}
+				replacementPossible = false
+				conversionRefused = true
+			}
+			return operation, conversionErr
 		}
 	}
 	if err = phase("replacing"); err != nil {

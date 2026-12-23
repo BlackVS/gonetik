@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -280,5 +281,146 @@ func TestBrowserTLSMethods(t *testing.T) {
 				t.Fatal("unexpected TLS method layout or confirmation", m)
 			}
 		}
+	}
+}
+
+func TestBrowserUpgradeSourceValidation(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			h, fake := upgradeUI(t)
+			fake.status = selfupdate.Status{Phase: "ready"}
+			var posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path == "/ui/admin/upgrade/source" {
+					posts.Add(1)
+				}
+				h.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
+			defer stop()
+			browser, closeBrowser := chromedp.NewContext(allocator)
+			defer closeBrowser()
+			ctx, cancel := context.WithTimeout(browser, time.Minute)
+			defer cancel()
+			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(server.URL+"/ui/admin?tab=instance"), chromedp.WaitVisible("#upgrade-settings", chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			if binaryEdition() == "Community" {
+				if err := chromedp.Run(ctx, chromedp.Evaluate(`(()=>{const f=document.getElementById('upgrade-settings'); f.elements.source.value='custom'; f.elements.source.dispatchEvent(new Event('change',{bubbles:true}));})()`, nil),
+					chromedp.WaitVisible("#upgrade-custom-source input[name=repository]", chromedp.ByQuery),
+					chromedp.Click("#upgrade-custom-source summary", chromedp.ByQuery)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const field = "#upgrade-custom-source input[name=repository]"
+			for _, bad := range []string{"", "invalid"} {
+				if bad != "" {
+					if err := chromedp.Run(ctx, chromedp.SendKeys(field, bad, chromedp.ByQuery), chromedp.Click("#upgrade-custom-source summary", chromedp.ByQuery)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var visible bool
+				if err := chromedp.Run(ctx,
+					chromedp.Click("#upgrade-source-save", chromedp.ByQuery),
+					chromedp.Evaluate(`(() => {
+ const details = document.getElementById("upgrade-custom-source");
+ const input = details.querySelector("[name=repository]");
+ const rect = input.getBoundingClientRect();
+ return details.open && document.activeElement === input && !!input.validationMessage &&
+   rect.width > 0 && rect.top >= 0 && rect.bottom <= innerHeight &&
+   document.documentElement.scrollWidth <= innerWidth;
+ })()`, &visible),
+				); err != nil {
+					t.Fatal(err)
+				}
+				if !visible || posts.Load() != 0 {
+					t.Fatalf("invalid repository %q: visible=%v posts=%d", bad, visible, posts.Load())
+				}
+			}
+			const valid = "https://mirror.example.test/owner/repo"
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(`document.querySelector("#upgrade-custom-source input[name=repository]").select()`, nil),
+				chromedp.SendKeys(field, valid, chromedp.ByQuery),
+				chromedp.Click("#upgrade-source-save", chromedp.ByQuery),
+				chromedp.WaitReady(`#upgrade-settings input[name=revision][value="1"]`, chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if posts.Load() != 1 || fake.savedSettings.URL != valid {
+				t.Fatalf("expected one corrected save, got %d posts and URL %q", posts.Load(), fake.savedSettings.URL)
+			}
+		})
+	}
+}
+
+func TestBrowserUpgradeSourceWithoutScripts(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			h, fake := upgradeUI(t)
+			var posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Security-Policy", "script-src 'none'")
+				if r.Method == http.MethodPost && r.URL.Path == "/ui/admin/upgrade/source" {
+					posts.Add(1)
+				}
+				h.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			allocator, stop := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox)...)
+			defer stop()
+			browser, closeBrowser := chromedp.NewContext(allocator)
+			defer closeBrowser()
+			ctx, cancel := context.WithTimeout(browser, 30*time.Second)
+			defer cancel()
+			const summary = "#upgrade-custom-source summary"
+			const field = "#upgrade-custom-source input[name=repository]"
+			const hint = "#upgrade-custom-source summary .repository-error"
+			replace := func(value string) chromedp.Tasks {
+				return chromedp.Tasks{
+					chromedp.Click(summary, chromedp.ByQuery),
+					chromedp.Evaluate(`document.getElementById("upgrade-settings").elements.repository.select()`, nil),
+					chromedp.SendKeys(field, value, chromedp.ByQuery),
+					chromedp.Click(summary, chromedp.ByQuery),
+				}
+			}
+			var visible bool
+			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 844),
+				chromedp.Navigate(server.URL+"/ui/admin?tab=instance"),
+				chromedp.WaitVisible(summary, chromedp.ByQuery),
+				chromedp.Evaluate(`!!document.querySelector("#upgrade-custom-source summary .repository-error")?.offsetWidth`, &visible)); err != nil {
+				t.Fatal(err)
+			}
+			if visible {
+				t.Fatal("unexpected warning for saved URL")
+			}
+			if err := chromedp.Run(ctx, replace("invalid"),
+				chromedp.Click("#upgrade-source-save", chromedp.ByQuery),
+				chromedp.Evaluate(`(()=>{
+ const d=document.getElementById("upgrade-custom-source");
+ const hint=d.querySelector("summary .repository-error");
+ return !d.open && !!hint && hint.offsetWidth>0 && hint.innerText.includes("Repository URL") &&
+ document.documentElement.scrollWidth<=innerWidth;
+ })()`, &visible),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !visible || posts.Load() != 0 {
+				t.Fatalf("collapsed hint visible=%v, posts=%d", visible, posts.Load())
+			}
+			const valid = "https://mirror.example.test/owner/repo"
+			if err := chromedp.Run(ctx, replace(valid),
+				chromedp.WaitNotVisible(hint, chromedp.ByQuery),
+				chromedp.Click("#upgrade-source-save", chromedp.ByQuery),
+				chromedp.WaitReady(`#upgrade-settings input[name=revision][value="2"]`, chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if posts.Load() != 1 || fake.savedSettings.URL != valid {
+				t.Fatal("expected one corrected native save")
+			}
+		})
 	}
 }

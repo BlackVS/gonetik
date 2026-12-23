@@ -39,7 +39,7 @@ func TestDeviceFactsUpdateActions(t *testing.T) {
 		{"stale lower offer", "7.26", "7.25.1", "", "", true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := st.RecordDeviceUpdateCheck(ctx, id, tc.current, tc.latest, "stable", tc.firmware, tc.offered, tc.available); err != nil {
+			if err := st.RecordDeviceVersions(ctx, id, domain.Device{OSVersion: tc.current, LatestVersion: tc.latest, UpdateChannel: "stable", FirmwareCurrent: tc.firmware, FirmwareAvailable: tc.offered, UpdateAvailable: tc.available}, tc.name == "CHR"); err != nil {
 				t.Fatal(err)
 			}
 			for _, readOnly := range []bool{false, true} {
@@ -285,6 +285,29 @@ func TestManualFirmwareCheckFallback(t *testing.T) {
 			}
 		} else if w.Code != 200 || !strings.Contains(body, "Update RouterOS to 7.25.4") || strings.Contains(body, "Update check failed") {
 			t.Fatal("missing new package offer")
+		}
+	}
+}
+
+func TestFirmwareHistoricalRows(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"7.25", "7.26"} {
+		if err := st.RecordDeviceUpdateCheck(ctx, id, "7.25", "7.25", "stable", "7.25", target, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateDeviceFacts(ctx, id, domain.Device{OSVersion: "7.26"}); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices/1/update-fragment", nil))
+		body := w.Body.String()
+		if w.Code != 200 || strings.Count(body, "Last known</span> 7.25") != 2 || strings.Contains(body, "firmware_target") || strings.Contains(body, "matches bundled firmware") || strings.Contains(body, "Check now to read firmware availability") {
+			t.Fatal(body)
 		}
 	}
 }

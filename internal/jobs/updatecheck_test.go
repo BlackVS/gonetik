@@ -141,3 +141,50 @@ func TestUpdateCheckOfflineFirmware(t *testing.T) {
 		t.Fatal("missing firmware-only change after unreachable check")
 	}
 }
+
+func TestHistoricalFirmware(t *testing.T) {
+	ctx := context.Background()
+	fs := &offlineFirmwareSession{facts: driver.Facts{OSVersion: "7.25", Board: "CCR"}}
+	e, st := testEngine(t, &fakeDialer{session: fs}, &captureNotify{})
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(current, available, last string) domain.Device {
+		t.Helper()
+		d, err := st.GetDevice(ctx, id)
+		if err != nil || d.FirmwareCurrent != current || d.FirmwareAvailable != available || d.FirmwareLastKnown != last {
+			t.Fatalf("want %q/%q/%q got %q/%q/%q err %v", current, available, last, d.FirmwareCurrent, d.FirmwareAvailable, d.FirmwareLastKnown, err)
+		}
+		return d
+	}
+	record := func(current, target string, unsupported bool) {
+		t.Helper()
+		if err := e.recordUpdate(ctx, id, driver.UpdateInfo{Installed: "7.25", Latest: "7.26", Available: true, FirmwareCurrent: current, FirmwareUpgrade: target, FirmwareUnsupported: unsupported}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("", "", false)
+	check("", "", "")
+	record("7.24", "7.25", false)
+	d := check("7.24", "7.25", "")
+	if _, err = e.CheckAndRecordDevice(ctx, d, ""); err == nil {
+		t.Fatal("expected package error")
+	}
+	check("", "", "7.24")
+	record("", "", false)
+	if !check("", "", "7.24").UpdateAvailable {
+		t.Fatal("lost independent RouterOS offer")
+	}
+	record("7.25", "", false)
+	check("7.25", "", "")
+	record("", "", true)
+	check("", "", "")
+	record("7.24", "7.25", false)
+	record("", "", false)
+	fs.facts.FirmwareUnsupported = true
+	if _, err = e.RefreshFacts(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	check("", "", "")
+}

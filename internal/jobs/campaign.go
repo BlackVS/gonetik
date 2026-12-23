@@ -733,7 +733,7 @@ func (e *Engine) upgradeCampaignDevice(ctx context.Context, camp domain.UpdateCa
 	}
 	// Refresh the fleet indicator even when a recovered campaign finds the
 	// target already installed. It must not retain pre-reboot availability.
-	if err := e.Store.RecordDeviceUpdateCheck(context.WithoutCancel(ctx), dev.ID, info.Installed, info.Latest, info.Channel, info.FirmwareCurrent, info.FirmwareUpgrade, info.Available); err != nil {
+	if err := e.recordUpdate(context.WithoutCancel(ctx), dev.ID, info); err != nil {
 		e.Logger.Warn("could not refresh device update availability", "device", dev.ID, "error", err)
 	}
 	if camp.TargetVersion != "" {
@@ -865,7 +865,10 @@ func (e *Engine) upgradeCampaignDevice(ctx context.Context, camp domain.UpdateCa
 	if err != nil {
 		return err
 	}
-	if err := e.Store.SetDeviceUpdateStatus(context.WithoutCancel(ctx), dev.ID, info.Latest, false); err != nil {
+	if err := e.recordUpdate(context.WithoutCancel(ctx), dev.ID, driver.UpdateInfo{
+		Installed: facts.OSVersion, Latest: info.Latest,
+		FirmwareCurrent: facts.FirmwareCurrent, FirmwareUpgrade: facts.FirmwareUpgrade, FirmwareUnsupported: facts.FirmwareUnsupported,
+	}); err != nil {
 		e.Logger.Warn("could not refresh device update availability", "device", dev.ID, "error", err)
 	}
 

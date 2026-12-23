@@ -233,10 +233,10 @@ func reasonDetail(changed bool) string {
 }
 
 func (e *Engine) updateFacts(ctx context.Context, deviceID int64, f driver.Facts) error {
-	if err := e.Store.UpdateDeviceFacts(ctx, deviceID, domain.Device{
+	if err := e.Store.RecordDeviceFacts(ctx, deviceID, domain.Device{
 		OSVersion: f.OSVersion, Board: f.Board, Serial: f.Serial, Arch: f.Arch,
 		FirmwareCurrent: f.FirmwareCurrent, FirmwareAvailable: f.FirmwareUpgrade,
-	}); err != nil {
+	}, f.FirmwareUnsupported); err != nil {
 		return err
 	}
 	// UpdateDeviceFacts sets status=up as part of the same write.

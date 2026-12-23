@@ -117,9 +117,13 @@ func (s *session) Facts(ctx context.Context) (driver.Facts, error) {
 		rb := rosparse.ParseKV(out)
 		f.Serial = rb["serial-number"]
 		f.FirmwareCurrent, f.FirmwareUpgrade = boardVersions(rb)
+		f.FirmwareUnsupported = strings.EqualFold(strings.TrimSpace(rb["routerboard"]), "no")
 		if f.Board == "" {
 			f.Board = rb["model"]
 		}
+	}
+	if f.FirmwareCurrent == "" && boardless(f.Board) {
+		f.FirmwareUnsupported = true
 	}
 	return f, nil
 }
