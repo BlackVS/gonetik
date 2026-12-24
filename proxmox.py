@@ -10,7 +10,7 @@ import sys
 from urllib.parse import unquote
 
 # Keep the Linux launcher and release in sync with the Community README.
-VERSION = "v0.20.2"
+VERSION = "v0.21.0"
 LAUNCHER_SHA = "b7fa788dffba29113cb15fb1557e36595f0af78d2a09ef032909cbaa41baa140"
 GUEST = """set -eu
 umask 077
