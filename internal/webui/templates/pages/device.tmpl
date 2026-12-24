@@ -66,11 +66,12 @@
 
 	<section class="device-data">
 		<div class="tabs" role="tablist" aria-label="Device data">
-			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
+			<button class="tab{{if not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab .Data.LogTab)}} active{{end}}" id="tabbtn-snap" role="tab" aria-selected="{{not (or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab .Data.LogTab)}}"{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab .Data.LogTab}} tabindex="-1"{{end}} aria-controls="tab-snap">Snapshots</button>
 			<button class="tab{{if .Data.BinaryTab}} active{{end}}" id="tabbtn-bin" role="tab" aria-selected="{{.Data.BinaryTab}}"{{if not .Data.BinaryTab}} tabindex="-1"{{end}} aria-controls="tab-bin">Binary backups</button>
 			<button class="tab{{if .Data.UpdateTab}} active{{end}}" id="tabbtn-upd" role="tab" aria-selected="{{.Data.UpdateTab}}" tabindex="{{if .Data.UpdateTab}}0{{else}}-1{{end}}" aria-controls="tab-upd" hx-get="/ui/devices/{{$d.ID}}/update-fragment" hx-target="#tab-upd" hx-swap="innerHTML">Update</button>
 {{if $admin}}<button class="tab{{if .Data.DNSTab}} active{{end}}" id="tabbtn-dns" role="tab" aria-selected="{{.Data.DNSTab}}" tabindex="{{if .Data.DNSTab}}0{{else}}-1{{end}}" aria-controls="tab-dns">DNS</button>
 {{if hasCapability "configuration.changes"}}<button class="tab{{if .Data.CertificateTab}} active{{end}}" id="tabbtn-certificates" role="tab" aria-selected="{{.Data.CertificateTab}}" tabindex="{{if .Data.CertificateTab}}0{{else}}-1{{end}}" aria-controls="tab-certificates">Certificates</button>{{end}}{{end}}
+{{if .Data.LogsEnabled}}{{block "router-log-tab" .}}{{end}}{{end}}
 		</div>
 
 		{{if $admin}}
@@ -86,6 +87,7 @@
 	<div id="router-cert-results" aria-live="polite"><p class="muted">Read current certificates and service references from the router. If global DoH is configured, Gonetik also checks its TLS chain. No settings change.</p></div>
 </div>
 {{end}}
+{{if .Data.LogsEnabled}}{{block "router-log-pane" .}}{{end}}{{end}}
 <div id="tab-dns" class="tabpane{{if not .Data.DNSTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-dns">
 <h2>DNS and DNS over HTTPS</h2>
 <details class="hint" id="dns-probes">
@@ -140,7 +142,7 @@
 <div id="doh-result" aria-live="polite"></div>
 </div>
 {{end}}
-<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
+<div id="tab-snap" class="tabpane{{if or .Data.BinaryTab .Data.UpdateTab .Data.DNSTab .Data.CertificateTab .Data.LogTab}} hidden{{end}}" role="tabpanel" aria-labelledby="tabbtn-snap"
 			hx-get="/ui/devices/{{$d.ID}}/snapshots-fragment" hx-trigger="sse:snapshot.created" hx-swap="innerHTML">
 			{{template "snapshots-table" .}}
 		</div>

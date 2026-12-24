@@ -272,6 +272,7 @@
 <div class="access-sections">
 	<section>
 		<h2>Gonetik API tokens</h2>
+		{{if .Data.EventDevices}}{{block "events-grant" .}}{{end}}{{end}}
 		<p class="muted">Optional access for integrations calling Gonetik's HTTP API. These are not RouterOS API credentials. Normal web sign-in and scheduled jobs do not need them.</p>
 		<div class="table-wrap" tabindex="0" role="region" aria-label="API tokens">
 		<table class="grid">

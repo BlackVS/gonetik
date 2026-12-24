@@ -445,6 +445,9 @@ func (u *ui) routes() http.Handler {
 	r.Post("/login/passkey/step-up/finish", u.passkeyStepUpFinish)
 
 	u.registerForwarders(r)
+	if registerEventRoutes != nil {
+		registerEventRoutes(u, r)
+	}
 	r.With(dnsProbeForm, u.requireSession).Post("/devices/{id}/dns-probes", u.deviceDNSProbes)
 	r.Group(func(r chi.Router) {
 		r.Use(u.requireSession)
@@ -669,6 +672,9 @@ func session(r *http.Request) Session {
 	s, _ := r.Context().Value(sessKey{}).(Session)
 	return s
 }
+
+// Only the Pro composition registers this integration.
+var registerEventRoutes func(*ui, chi.Router)
 
 // page is the data every template receives; Data carries the page payload.
 type page struct {

@@ -44,6 +44,14 @@ func TestBrowserDeviceTabs(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
+			if registerEventRoutes != nil {
+				check(`document.activeElement.id==='tabbtn-logs' && !document.querySelector('#tab-logs').classList.contains('hidden') && location.search.includes('tab=logs')`)
+				if err := chromedp.Run(ctx, chromedp.KeyEvent(kb.ArrowLeft)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				check(`!document.querySelector('#tabbtn-logs') && !document.querySelector('#tab-logs')`)
+			}
 			if hasCapability("configuration.changes") {
 				if err := chromedp.Run(ctx,
 					chromedp.Poll(`document.activeElement.id==='tabbtn-certificates' && !document.querySelector('#tab-certificates').classList.contains('hidden') && location.search.includes('tab=certificates')`, nil),

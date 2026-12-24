@@ -448,8 +448,8 @@
     },
     {
       "path": "cmd/gonetik/mcp.go",
-      "sha256": "a251ae32a2f151b1b409c183f169ad211996fe7f10aae49e9c16fb677a26af72",
-      "bytes": 1191,
+      "sha256": "ab6948feea8b457ef1ac8ed34dec4a5dd2dc70b589eafc17eac63e9ed61c86ce",
+      "bytes": 1474,
       "first_party": true
     },
     {
@@ -754,8 +754,8 @@
     },
     {
       "path": "docs/community-release-notes.md",
-      "sha256": "2af6f76a91c983c466de6b389726ec3eaee45472ca1c976b4c9d4a592c5e702a",
-      "bytes": 512,
+      "sha256": "59a040114278daa095f7e007b208da4aca386611e7cad0748aed8b2d2e340b76",
+      "bytes": 227,
       "first_party": true
     },
     {
@@ -958,8 +958,8 @@
     },
     {
       "path": "internal/api/server.go",
-      "sha256": "c5bcc8560c8629504e2cfbf05d2af81ce415b6a5ac05f1311b3e6f168f593270",
-      "bytes": 25528,
+      "sha256": "023a7cc761e2761645b8801f5a30700eccbfd7806dd1eb1cc141a40d9e194154",
+      "bytes": 26452,
       "first_party": true
     },
     {
@@ -2446,8 +2446,8 @@
     },
     {
       "path": "internal/mcpserver/mcpserver.go",
-      "sha256": "087b70ec1991006647f8678549c65fb4bc92a1446928e5c2b8b5da6794aec676",
-      "bytes": 6359,
+      "sha256": "91d9f4e154ab4199f67394da0a8060e7922bd3fe4dcbdb90481aa2ba93ba1f3e",
+      "bytes": 6652,
       "first_party": true
     },
     {
@@ -4780,8 +4780,8 @@
     },
     {
       "path": "internal/store/sqlite/store.go",
-      "sha256": "cae1f3e3150d07335f8a3dbf03e0b14213e06c0d60d2c6491c15cfd66f7f8be7",
-      "bytes": 27305,
+      "sha256": "12d37509afb6f5cac938adc9a6ddee19cca6f3af5d896cbf9bb7cf14a494afae",
+      "bytes": 27403,
       "first_party": true
     },
     {
@@ -5062,8 +5062,8 @@
     },
     {
       "path": "internal/webui/device_tabs_browser_test.go",
-      "sha256": "e1dabe6198638837d82d1385410872cc768a78630c2daefe4efd2b33d76357b6",
-      "bytes": 4633,
+      "sha256": "c4ec46e9cb1b72f81c340f247f6ad8747d85f6864a709eec4653b4a5fa5ff360",
+      "bytes": 5045,
       "first_party": true
     },
     {
@@ -5152,8 +5152,8 @@
     },
     {
       "path": "internal/webui/handlers_admin.go",
-      "sha256": "02476782660e0370f0f09cf38fad79d6aa79661e4d721d0b82954cd3220c9b9b",
-      "bytes": 12438,
+      "sha256": "7b1fb4fd8c8d5dee198dec7cce6a900fcdbf1489f2f2feb75b5e1f0ed068de86",
+      "bytes": 13162,
       "first_party": true
     },
     {
@@ -5194,8 +5194,8 @@
     },
     {
       "path": "internal/webui/handlers_devices.go",
-      "sha256": "07a11f2aed7195975321148593821e90c79772493f9d3688e6f2da164e2b3fbf",
-      "bytes": 21741,
+      "sha256": "f83a94579369ab6a75cdd306f2dabf33d010fca07be133afda46f93744378d44",
+      "bytes": 21975,
       "first_party": true
     },
     {
@@ -5548,8 +5548,8 @@
     },
     {
       "path": "internal/webui/static/app.js",
-      "sha256": "8386a58d28f468e582710b21ae5f9f148b9f69d2984ade5da165a00bb5d758e1",
-      "bytes": 25301,
+      "sha256": "3ddbdaac937632d56a87e3bb25a880e916f48cad0131f17e90c7f6ce99826495",
+      "bytes": 25343,
       "first_party": true
     },
     {
@@ -5590,8 +5590,8 @@
     },
     {
       "path": "internal/webui/templates/pages/admin.tmpl",
-      "sha256": "9353b1cfebafa50d3d331052b456db94ddf842b13ef20ed8e2d18a6e4fd7f6b4",
-      "bytes": 34567,
+      "sha256": "997bb29c48a12832cc8fffd084439327968d51685af6a4f57ee3aa7f894b449f",
+      "bytes": 34635,
       "first_party": true
     },
     {
@@ -5632,8 +5632,8 @@
     },
     {
       "path": "internal/webui/templates/pages/device.tmpl",
-      "sha256": "b51e952e75d858ab6576a675d874f24bf415e38469098814bd58d4cf628c8b7e",
-      "bytes": 25602,
+      "sha256": "3fcf3644be9001f07d8314155905521aaf75e1cd162cd2d6842de87cc57280c4",
+      "bytes": 25789,
       "first_party": true
     },
     {
@@ -5752,8 +5752,8 @@
     },
     {
       "path": "internal/webui/webui.go",
-      "sha256": "961d3a90be1c6770b8cbf17f001e6a902f4f007f78fd2bea67c528b2c0d4b78a",
-      "bytes": 41506,
+      "sha256": "ca9647d214c65da9b44acd638cd4548b20ff4bf06279fac3a669326ccbaac87b",
+      "bytes": 41673,
       "first_party": true
     },
     {

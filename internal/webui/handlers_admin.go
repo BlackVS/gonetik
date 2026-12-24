@@ -23,6 +23,7 @@ type adminData struct {
 	HasEmptyGroup     bool
 	Credentials       []sqlite.CredentialInfo
 	Devices           []string
+	EventDevices      []domain.Device
 	Retention         RetentionInfo
 	SelectedRetention *sqlite.RetentionSelection
 	NewToken          string // shown once right after minting
@@ -91,6 +92,29 @@ func (u *ui) adminData(r *http.Request, newToken string) adminData {
 	groups, _ := u.Store.ListGroups(r.Context())
 	d.Credentials, _ = u.Store.ListCredentials(r.Context())
 	devices, _ := u.Store.ListDevices(r.Context())
+	if registerEventRoutes != nil && session(r).UserID > 0 && session(r).IsAdmin() {
+		d.EventDevices = devices
+	}
+	if registerEventRoutes != nil {
+		names := make(map[string]string, len(devices))
+		for _, dev := range devices {
+			names[fmt.Sprintf("events:%d:%s", dev.ID, dev.InstanceID)] = dev.Name
+		}
+		for i, tok := range d.Tokens {
+			if !tok.Agent || len(tok.Scopes) == 0 {
+				continue
+			}
+			labels := []string{"Agent · fleet: " + strings.TrimPrefix(tok.Scopes[0], "fleet:")}
+			for _, key := range tok.Scopes[1:] {
+				name := names[key]
+				if name == "" {
+					name = "removed device"
+				}
+				labels = append(labels, "logs: "+name)
+			}
+			d.Tokens[i].Scopes = labels
+		}
+	}
 	for _, dev := range devices {
 		d.Devices = append(d.Devices, dev.Name)
 	}

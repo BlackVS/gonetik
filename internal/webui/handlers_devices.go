@@ -97,22 +97,23 @@ func sortLinks(current string, desc bool) map[string]sortLink {
 type deviceDetail struct {
 	SSHIdentity *sqlite.SSHIdentityChange
 	updateTabData
-	UpdateTab        bool
-	BinaryTab        bool
-	DNSTab           bool
-	ProbeLimit       int
-	ProbeNames       string
-	ForwardNames     []string
-	ProbeUnavailable bool
-	CertificateTab   bool
-	Groups           []sqlite.DeviceGroup
-	GroupIDs         map[int64]bool
-	Device           domain.Device
-	Snaps            []domain.ConfigSnapshot
-	Backups          []domain.BinaryBackup
-	WG               []wgIfaceView
-	HasKey           bool // engine holds the master key (restore/WG possible)
-	SnapPrev         map[int64]int64
+	UpdateTab           bool
+	BinaryTab           bool
+	DNSTab              bool
+	ProbeLimit          int
+	ProbeNames          string
+	ForwardNames        []string
+	ProbeUnavailable    bool
+	CertificateTab      bool
+	LogTab, LogsEnabled bool
+	Groups              []sqlite.DeviceGroup
+	GroupIDs            map[int64]bool
+	Device              domain.Device
+	Snaps               []domain.ConfigSnapshot
+	Backups             []domain.BinaryBackup
+	WG                  []wgIfaceView
+	HasKey              bool // engine holds the master key (restore/WG possible)
+	SnapPrev            map[int64]int64
 }
 
 type wgIfaceView struct {
@@ -141,6 +142,8 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusInternalServerError, "cannot read SSH identity evidence")
 		return
 	}
+	dd.LogsEnabled = registerEventRoutes != nil && session(r).UserID > 0 && session(r).IsAdmin()
+	dd.LogTab = dd.LogsEnabled && r.URL.Query().Get("tab") == "logs"
 	dd.CertificateTab = r.URL.Query().Get("tab") == "certificates" && session(r).IsAdmin() && hasCapability("configuration.changes")
 	dd.DNSTab = r.URL.Query().Get("tab") == "dns" && session(r).IsAdmin()
 	if session(r).IsAdmin() {

@@ -37,6 +37,10 @@ import (
 	"github.com/BlackVS/gonetik/deps/gosec2fa/intents"
 )
 
+// Only the Pro composition registers this integration.
+var registerEventQuery func(*Server, chi.Router)
+var agentRole func(*Server, *http.Request, string) (string, string)
+
 // Server carries the API's dependencies.
 type Server struct {
 	serverLeaf []byte
@@ -123,6 +127,9 @@ func (s *Server) Handler() http.Handler {
 		// logout only needs the cookie it deletes.
 		r.Post("/login", s.login)
 		r.Post("/logout", s.logout)
+		if registerEventQuery != nil {
+			registerEventQuery(s, r)
+		}
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.auth)
@@ -172,7 +179,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/credentials", s.createCredential)
 				r.Patch("/credentials/{id}", s.patchCredential)
 				r.Delete("/credentials/{id}", s.deleteCredential)
-				r.Post("/tokens", s.createToken)
+				r.With(noAgentTokens).Post("/tokens", s.createToken)
 				r.Post("/jobs", s.createJobDef)
 				r.Patch("/jobs/{id}", s.patchJobDef)
 				r.Delete("/jobs/{id}", s.deleteJobDef)
@@ -185,8 +192,8 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/groups", s.createGroup)
 				r.Delete("/groups/{id}", s.deleteGroup)
 				r.Put("/groups/{id}/members", s.updateGroupMembers)
-				r.Get("/tokens", s.listTokens)
-				r.Delete("/tokens/{name}", s.revokeToken)
+				r.With(noAgentTokens).Get("/tokens", s.listTokens)
+				r.With(noAgentTokens).Delete("/tokens/{name}", s.revokeToken)
 				r.Post("/devices/{id}/update", s.deviceUpdate)
 				r.Post("/campaigns/{id}/run", s.runCampaign)
 				r.Post("/campaigns/{id}/abort", s.abortCampaign)
@@ -282,7 +289,14 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			return
 		}
 		sum := sha256.Sum256([]byte(raw))
-		name, scopes, err := s.Store.TokenByHash(r.Context(), hex.EncodeToString(sum[:]))
+		digest := hex.EncodeToString(sum[:])
+		name, scopes, err := s.Store.TokenByHash(r.Context(), digest)
+		if err != nil && agentRole != nil && len(r.Header.Values("Authorization")) == 1 {
+			if agent, role := agentRole(s, r, digest); agent != "" {
+				name, scopes, err = "agent:"+agent, []string{role}, nil
+				r = r.WithContext(context.WithValue(r.Context(), agentKey{}, true))
+			}
+		}
 		if err != nil {
 			s.writeErr(w, http.StatusUnauthorized, "invalid token")
 			return
@@ -306,6 +320,18 @@ func (s *Server) requireScope(scope string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+type agentKey struct{}
+
+func noAgentTokens(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(agentKey{}) == true {
+			http.Error(w, "Agent tokens cannot manage credentials for other clients.", 403)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func hasScope(scopes []string, want string) bool {

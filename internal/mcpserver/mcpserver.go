@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -25,6 +26,9 @@ import (
 	"github.com/BlackVS/gonetik/internal/jobs"
 	"github.com/BlackVS/gonetik/internal/store/sqlite"
 )
+
+// Only the Pro composition registers this integration.
+var registerAgentTools func(*Server, *mcp.Server, string)
 
 // Server holds the MCP tools' dependencies.
 type Server struct {
@@ -64,6 +68,12 @@ func New(st *sqlite.Store, engine *jobs.Engine, logger *slog.Logger, allowDestru
 func (s *Server) build(version string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "gonetik", Version: version}, nil)
 	srv.AddReceivingMiddleware(s.capabilityGate)
+	if raw, configured := os.LookupEnv("GONETIK_MCP_TOKEN"); configured {
+		if registerAgentTools != nil && raw != "" {
+			registerAgentTools(s, srv, raw)
+		}
+		return srv
+	}
 	s.registerReadOnly(srv)
 	s.registerMutating(srv)
 	return srv

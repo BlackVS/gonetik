@@ -616,6 +616,7 @@ func (s *Store) CreateToken(ctx context.Context, name, hash string, scopes []str
 
 // TokenInfo is a token's metadata — never the hash or the secret.
 type TokenInfo struct {
+	Agent     bool `json:"-"`
 	ID        int64
 	Name      string
 	Scopes    []string
@@ -627,7 +628,7 @@ type TokenInfo struct {
 // ListTokens returns all tokens' metadata, ordered by name.
 func (s *Store) ListTokens(ctx context.Context) ([]TokenInfo, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, scopes, expires_at, created_at, last_used_at FROM api_tokens ORDER BY name`)
+		`SELECT id, name, scopes, expires_at, created_at, last_used_at, token_hash LIKE 'agent:%' FROM api_tokens ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +638,7 @@ func (s *Store) ListTokens(ctx context.Context) ([]TokenInfo, error) {
 		var t TokenInfo
 		var sc, created string
 		var expires, lastUsed sql.NullString
-		if err := rows.Scan(&t.ID, &t.Name, &sc, &expires, &created, &lastUsed); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &sc, &expires, &created, &lastUsed, &t.Agent); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(sc), &t.Scopes); err != nil {
@@ -694,7 +695,7 @@ func (s *Store) TokenScopesByName(ctx context.Context, name string) ([]string, e
 	var sc string
 	var expires sql.NullString
 	err := s.db.QueryRowContext(ctx,
-		`SELECT scopes, expires_at FROM api_tokens WHERE name = ?`, name).
+		`SELECT scopes, expires_at FROM api_tokens WHERE name = ? AND token_hash NOT LIKE 'agent:%'`, name).
 		Scan(&sc, &expires)
 	if err != nil {
 		return nil, err
