@@ -42,9 +42,7 @@ func TestBrowserRecoveryWorkflow(t *testing.T) {
 			base := srv.URL + "/ui/recovery/" + f.id
 			recoveryCheck(t, chromedp.Run(ctx, chromedp.EmulateViewport(width, 1000), chromedp.Navigate(base+"/artifacts/"+f.catalog.Artifacts[0].ID+"?list_page=2"), chromedp.WaitVisible("#recovery-preview", chromedp.ByQuery), chromedp.Poll(`document.querySelector('#recovery-preview').textContent.includes('<script>') && !document.querySelector('#recovery-preview script') && document.documentElement.scrollWidth<=innerWidth`, nil)))
 			recoveryScreenshot(t, ctx, "recovery-preview", width)
-			downloadDir := t.TempDir()
-			recoveryCheck(t, chromedp.Run(ctx, browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllow).WithDownloadPath(downloadDir), chromedp.Focus(`a[href$='/download']`, chromedp.ByQuery), chromedp.KeyEvent(kb.Enter)))
-			downloaded := waitRecoveryDownload(t, ctx, filepath.Join(downloadDir, "gonetik-recovery.tar"))
+			downloaded := downloadRecoveryArchive(t, ctx)
 			reader := tar.NewReader(bytes.NewReader(downloaded))
 			header, err := reader.Next()
 			recoveryCheck(t, err)
@@ -76,24 +74,36 @@ func TestBrowserRecoveryWorkflow(t *testing.T) {
 	}
 }
 
-func waitRecoveryDownload(t *testing.T, ctx context.Context, path string) []byte {
+func downloadRecoveryArchive(t *testing.T, ctx context.Context) []byte {
 	t.Helper()
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			t.Fatal("browser download did not finish")
-		case <-ticker.C:
-			data, err := os.ReadFile(path)
-			if err == nil {
-				return data
-			}
-			if !os.IsNotExist(err) {
-				t.Fatal(err)
+	dir := t.TempDir()
+	// This browser downloads one file. A readable path alone does not
+	// establish that Chrome has finished writing the archive.
+	done := make(chan browser.DownloadProgressState, 1)
+	listener, stop := context.WithCancel(ctx)
+	defer stop()
+	chromedp.ListenTarget(listener, func(event any) {
+		if ev, ok := event.(*browser.EventDownloadProgress); ok && ev.State != browser.DownloadProgressStateInProgress {
+			select {
+			case done <- ev.State:
+			default:
 			}
 		}
+	})
+	recoveryCheck(t, chromedp.Run(ctx,
+		browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllow).WithDownloadPath(dir).WithEventsEnabled(true),
+		chromedp.Focus(`a[href$='/download']`, chromedp.ByQuery), chromedp.KeyEvent(kb.Enter)))
+	select {
+	case <-ctx.Done():
+		t.Fatal("browser download did not finish")
+	case state := <-done:
+		if state != browser.DownloadProgressStateCompleted {
+			t.Fatalf("browser download ended with state %s", state)
+		}
 	}
+	data, err := os.ReadFile(filepath.Join(dir, "gonetik-recovery.tar"))
+	recoveryCheck(t, err)
+	return data
 }
 
 func confirmRecoveryBrowser(t *testing.T, ctx context.Context, actions ...chromedp.Action) {

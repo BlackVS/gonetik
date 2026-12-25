@@ -1,5 +1,5 @@
-# Gonetik Community v0.21.0
+# Gonetik Community v0.21.1
 
-### Compatibility
+### Fixed
 
-- Existing local MCP setups can continue without a token. The new device Logs tab and scoped agent profiles are available in Pro only. Leave `--require-token` unset in Community.
+- DNS checks now identify an unsupported DoH URL already configured on the router. Review **IP > DNS > Use DoH Server** in RouterOS. Gonetik expects an HTTPS hostname on port 443 and a path without percent escapes.

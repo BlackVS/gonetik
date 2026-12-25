@@ -53,7 +53,17 @@ func TestBrowserGroupMemberSearch(t *testing.T) {
 				}
 			}
 			check(`(()=>{const c=document.querySelector('#group-` + fmt.Sprint(groupIDs[0]) + `'),s=c.querySelector('.group-member-scroll');return s.clientHeight<=320 && s.scrollHeight>s.clientHeight && s.tabIndex===0 && !s.contains(c.querySelector('.group-heading')) && !s.contains(c.querySelector('.group-controls')) && c.getBoundingClientRect().right<=innerWidth && !c.querySelector('.group-search').hidden})()`)
-			if err := chromedp.Run(ctx, chromedp.Focus(`#group-`+fmt.Sprint(groupIDs[0])+` .group-member-scroll`, chromedp.ByQuery), chromedp.KeyEvent(kb.End), chromedp.Poll(`document.querySelector('#group-`+fmt.Sprint(groupIDs[0])+` .group-member-scroll').scrollTop>0`, nil)); err != nil {
+			region := fmt.Sprintf("#group-%d .group-member-scroll", groupIDs[0])
+			if err := chromedp.Run(ctx,
+				chromedp.Focus(region, chromedp.ByQuery),
+				// Chrome can deliver End before the focused region has painted
+				// and leave it at the top. Allow a frame to render between callbacks.
+				chromedp.PollFunction(`selector => new Promise(resolve => requestAnimationFrame(() =>
+					requestAnimationFrame(() => resolve(document.activeElement.matches(selector)))))`,
+					nil, chromedp.WithPollingArgs(region)),
+				chromedp.KeyEvent(kb.End),
+				chromedp.PollFunction(`selector => document.querySelector(selector).scrollTop > 0`, nil, chromedp.WithPollingArgs(region)),
+			); err != nil {
 				t.Fatal(err)
 			}
 			set := func(q string) {

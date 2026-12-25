@@ -327,7 +327,11 @@ func TestExecCancellationOverflowAndNoRetry(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target, counts := peer(t, peerOptions{exec: tc.run})
-			target.CommandTimeout = 150 * time.Millisecond
+			// Only the stalled peer needs a short deadline. Overflow tests
+			// need time to deliver the bytes that cross the output limit.
+			if tc.name == "stall" {
+				target.CommandTimeout = 150 * time.Millisecond
+			}
 			c := open(t, target)
 			start := time.Now()
 			b, e := c.Exec(context.Background(), sentinel)

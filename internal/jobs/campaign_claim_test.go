@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/domain"
@@ -98,36 +99,39 @@ func TestCampaignClaimCoversResumeAndAllowsAbort(t *testing.T) {
 }
 
 func TestCampaignClaimRenewsAndReleasesAfterCancellation(t *testing.T) {
-	oldTTL, oldEvery := campaignLockTTL, campaignLockRenewEvery
-	campaignLockTTL, campaignLockRenewEvery = 150*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { campaignLockTTL, campaignLockRenewEvery = oldTTL, oldEvery })
-	e, st := campaignTestEngine(t, &fakeDialer{})
-	id, err := st.CreateCampaign(context.Background(), domain.UpdateCampaign{Name: "long run"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	check, release, err := e.claimCampaign(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancel()
-	defer release()
-	time.Sleep(350 * time.Millisecond)
-	if err := check(); err != nil {
-		t.Fatal(err)
-	}
-	if _, duplicateRelease, err := e.claimCampaign(context.Background(), id); err == nil {
-		duplicateRelease()
-		t.Fatal("live claim expired despite renewal")
-	}
-	cancel()
-	release()
-	_, nextRelease, err := e.claimCampaign(context.Background(), id)
-	if err != nil {
-		t.Fatalf("claim leaked after cancellation: %v", err)
-	}
-	nextRelease()
+	// Advance the real renewal loop and SQLite expiry checks on the same clock.
+	// A slow CI worker must not consume the lease while the test is descheduled.
+	synctest.Test(t, func(t *testing.T) {
+		e, st := campaignTestEngine(t, &fakeDialer{})
+		id, err := st.CreateCampaign(context.Background(), domain.UpdateCampaign{Name: "long run"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		check, release, err := e.claimCampaign(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		defer release()
+		time.Sleep(2 * campaignLockTTL)
+		if err := check(); err != nil {
+			t.Fatal(err)
+		}
+		if _, duplicateRelease, err := e.claimCampaign(context.Background(), id); err == nil {
+			duplicateRelease()
+			t.Fatal("live claim expired despite renewal")
+		} else if !strings.Contains(err.Error(), "already running") {
+			t.Fatal(err)
+		}
+		cancel()
+		release()
+		_, nextRelease, err := e.claimCampaign(context.Background(), id)
+		if err != nil {
+			t.Fatalf("claim leaked after cancellation: %v", err)
+		}
+		nextRelease()
+	})
 }
 
 func TestLostCampaignClaimCannotReleaseSuccessor(t *testing.T) {

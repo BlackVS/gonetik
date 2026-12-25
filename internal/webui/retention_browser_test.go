@@ -98,7 +98,11 @@ func TestBrowserRetentionDraft(t *testing.T) {
 			if !strings.Contains(banner, "another session") {
 				t.Fatal(banner)
 			}
+			// Each error banner starts revealFlash's smooth scroll to the top.
+			// Wait before locating Preview so it cannot move between Chrome
+			// measuring the button and dispatching the pointer event.
 			if err := chromedp.Run(ctx,
+				chromedp.Poll(`window.scrollY === 0`, nil),
 				chromedp.SetValue(`input[name="timezone"]`, "Not/AZone", chromedp.ByQuery),
 				chromedp.Click(`button[value="preview"]`, chromedp.ByQuery),
 				chromedp.WaitVisible(`#flash .banner-error`, chromedp.ByQuery),
@@ -114,6 +118,7 @@ func TestBrowserRetentionDraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := chromedp.Run(ctx,
+				chromedp.Poll(`window.scrollY === 0`, nil),
 				chromedp.SetValue(`input[name="timezone"]`, "UTC", chromedp.ByQuery),
 				chromedp.Click(`button[value="preview"]`, chromedp.ByQuery),
 				chromedp.WaitVisible(`#retention-error`, chromedp.ByQuery),

@@ -14,6 +14,7 @@ import (
 )
 
 var errURL = errors.New("Use an HTTPS DNS hostname and path on port 443. Credentials, fragments and unsupported characters are not allowed.")
+var errCurrentURL = errors.New("Gonetik cannot check the router's current DoH URL. Review IP > DNS > Use DoH Server on the router. Gonetik requires an HTTPS hostname on port 443 and a path without percent escapes.")
 var errAddress = errors.New("Cannot verify the resolver address. Check DNS and the permitted destinations on the Gonetik host.")
 
 var dohLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -113,7 +114,7 @@ func (t dohTarget) state(ctx context.Context) (dohState, error) {
 	if s.raw != "" {
 		s.host, err = dohHost(s.raw)
 		if err != nil {
-			return dohState{}, errURL
+			return dohState{}, errCurrentURL
 		}
 	}
 	return s, nil

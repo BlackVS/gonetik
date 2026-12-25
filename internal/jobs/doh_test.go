@@ -25,6 +25,45 @@ func (s *dohSession) Run(ctx context.Context, cmd string) (string, error) {
 	return "", fmt.Errorf("private URL must never be echoed")
 }
 
+var unsupportedDoHURLs = []string{
+	"https://192.0.2.1/private",
+	"https://[2001:db8::1]/private",
+	"https://dns.example.org:8443/private",
+	"https://dns.example.org/a%2Fb?profile=private",
+}
+
+func TestDoHUnsupportedCurrentURL(t *testing.T) {
+	ctx := t.Context()
+	session := &dohSession{replies: map[string]string{}}
+	for _, ep := range dohEndpoints {
+		session.replies[`:if ([/ip dns get use-doh-server]="`+ep.url()+`") do={:put [:tostr [/ip dns get verify-doh-cert]]} else={:put "other"}`] = "other"
+	}
+	e, st := testEngine(t, &fakeDialer{session: session}, nil)
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "test", Address: "unused"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PinHostKey(ctx, id, "ssh-ed25519", "pin", "fp"); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range unsupportedDoHURLs {
+		session.replies[dohStateCmd] = fmt.Sprintf("doh:true:%x", raw)
+		chain, err := e.CheckDoHChain(ctx, id)
+		if err != errCurrentURL || !strings.Contains(err.Error(), "current DoH URL") || chain.Host != "" {
+			t.Fatal("chain check did not identify the current setting safely")
+		}
+		var report DoHReport
+		rows := e.checkDoHEndpoint(ctx, id, &report)
+		if len(rows) == 0 {
+			t.Fatal("missing DNS diagnostics")
+		}
+		last := rows[len(rows)-1]
+		if last.Label != "Router Fetch" || !last.Warning() || last.Detail != err.Error() || report.RepairPreview {
+			t.Fatal("inconsistent DNS diagnostics")
+		}
+	}
+}
+
 func TestDoHLive(t *testing.T) {
 	ctx := context.Background()
 	session := &dohSession{replies: map[string]string{
