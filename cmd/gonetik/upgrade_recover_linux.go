@@ -38,6 +38,9 @@ func upgradeRecoverCmd() *cobra.Command {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Upgrade %s: phase %s, target %s.\nRetained rollback: %s\n", op.ID, op.Phase, op.Version, op.BackupDir)
+		if op.Phase == "recovery_required" && op.RecoveryPrevious && !op.StateMutation {
+			cmd.Printf("Recovery will verify and restart the previous version %s. The upgrade did not complete.\n", op.Previous.Release.Version)
+		}
 		if !confirm {
 			cmd.Println("To resume startup of the recorded binary, run gonetik upgrade recover --confirm. This stops the service, checks exclusive state access, restarts and verifies it. It does not restore backups or discard state.")
 			return nil

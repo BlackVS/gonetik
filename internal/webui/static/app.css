@@ -380,6 +380,7 @@ label.check input { width: auto; margin: 0; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); margin: 10px 0; }
 legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
 .stack { display: flex; flex-direction: column; gap: 4px; min-width: 380px; }
+.stack.account-password { min-width: min(380px, 100%); }
 .stack.setup-form { min-width: 0; }
 .setup-command-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .setup-command-row pre.conf { flex: 1; min-width: 0; }
@@ -502,6 +503,14 @@ form.htmx-request button::after {
 .banner { padding: 10px 14px; border-radius: var(--radius); margin: 0 0 16px; transition: opacity .4s; }
 .banner.fading { opacity: 0; }
 .banner-error { background: rgba(248,81,73,.12); border: 1px solid var(--bad); color: var(--bad); }
+#flash > .banner-error { position: relative; padding-right: 44px; overflow-wrap: anywhere; }
+.flash-close {
+	position: absolute; top: 4px; right: 4px; width: 32px; height: 32px;
+	background: transparent; border: 0; border-radius: var(--radius);
+	color: inherit; cursor: pointer; padding: 0; font: 22px/1 sans-serif;
+}
+.flash-close::before { content: "×"; }
+.flash-close:hover, .flash-close:focus-visible { outline: 1px solid currentColor; }
 .banner-ok { background: rgba(63,185,80,.12); border: 1px solid var(--ok); color: var(--ok); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 dialog { background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 22px; max-width: 90%; max-height: 85vh; overflow-y: auto; }

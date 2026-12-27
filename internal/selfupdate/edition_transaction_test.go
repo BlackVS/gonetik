@@ -47,7 +47,7 @@ func (h *conversionHost) TransitionState(_ context.Context, c Candidate) (bool, 
 }
 
 func TestEditionConversionTransactionBoundaries(t *testing.T) {
-	for _, failure := range []string{"", "backup", "uncertain", "convert", "replace", "start", "health"} {
+	for _, failure := range []string{"", "backup", "uncertain", "convert", "before-rename", "replace", "start", "health"} {
 		t.Run(failure, func(t *testing.T) {
 			dir := t.TempDir()
 			host := &conversionHost{transactionHost: transactionHost{dir: dir, active: true, fail: failure}}
@@ -77,7 +77,7 @@ func TestEditionConversionTransactionBoundaries(t *testing.T) {
 				if host.converted != (failure != "uncertain") || !stored.StateMutation {
 					t.Fatal("missing conversion")
 				}
-				if failure != "" && (host.active || op.Phase != "recovery_required") {
+				if failure != "" && (host.active || op.Phase != "recovery_required" || stored.RecoveryPrevious) {
 					t.Fatal("uncertain converted state was restarted")
 				}
 			}

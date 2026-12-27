@@ -451,18 +451,25 @@ func (h *upgradeHost) Backup(ctx context.Context, dir string) error {
 	return installWrite(filepath.Join(dir, "SHA256SUMS"), []byte(digest+"  rollback.tar\n"), 0600, 0, 0)
 }
 
-func (h *upgradeHost) Replace(ctx context.Context, c selfupdate.Candidate) error {
+func (h *upgradeHost) Replace(ctx context.Context, c selfupdate.Candidate) (bool, error) {
+	return replaceUpgradeBinary(ctx, c, installBinary, 0, 0, syncUpgradeDirectory)
+}
+
+// The production caller fixes the destination and ownership. Keep the proof
+// and all filesystem operations together so tests exercise the same boundary.
+func replaceUpgradeBinary(ctx context.Context, c selfupdate.Candidate, dst string, uid, gid int, syncDir func(string) error) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return true, err
 	}
 	input, err := os.Open(c.File)
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer input.Close()
-	f, err := os.CreateTemp(filepath.Dir(installBinary), ".gonetik-upgrade-")
+	dir := filepath.Dir(dst)
+	f, err := os.CreateTemp(dir, ".gonetik-upgrade-")
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer os.Remove(f.Name())
 	hash := sha256.New()
@@ -470,13 +477,18 @@ func (h *upgradeHost) Replace(ctx context.Context, c selfupdate.Candidate) error
 	if copyErr == nil && (n != c.Artifact.Bytes || hex.EncodeToString(hash.Sum(nil)) != c.Artifact.SHA256) {
 		copyErr = errors.New("staged release changed during replacement")
 	}
-	if err = errors.Join(copyErr, f.Chmod(0755), f.Chown(0, 0), f.Sync(), f.Close()); err != nil {
-		return err
+	if err = errors.Join(copyErr, f.Chmod(0755), f.Chown(uid, gid), f.Sync(), f.Close()); err != nil {
+		return true, err
 	}
-	if err = os.Rename(f.Name(), installBinary); err != nil {
-		return err
+	// A rename error alone does not prove which binary is installed.
+	if err = os.Rename(f.Name(), dst); err != nil {
+		return false, err
 	}
-	directory, err := os.Open(filepath.Dir(installBinary))
+	return false, syncDir(dir)
+}
+
+func syncUpgradeDirectory(dir string) error {
+	directory, err := os.Open(dir)
 	if err != nil {
 		return err
 	}

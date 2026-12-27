@@ -150,10 +150,14 @@ type Factors struct {
 	TOTP        bool // an authenticator is enrolled and confirmed
 	Passkeys    bool // at least one passkey is registered
 	Recovery    bool // at least one unused recovery code is left
-	Unavailable bool // an enrolled factor has no implementation in this build
+	Unavailable bool // a stored key cannot be used with the current configuration
 }
 
 func (f Factors) none() bool { return !f.TOTP && !f.Passkeys && !f.Unavailable }
+
+func (f Factors) blocked() bool {
+	return f.Unavailable && !f.TOTP && !f.Passkeys && !f.Recovery
+}
 
 // Step is the flow's answer to "what happens next".
 type Step struct {
@@ -382,7 +386,7 @@ func (f *Flow) secondFactor(ctx context.Context, u User, ip, prefix string) (Ste
 	if err != nil {
 		return Step{}, err
 	}
-	if fac.Unavailable && !fac.TOTP && !fac.Passkeys && !fac.Recovery {
+	if fac.blocked() {
 		return Step{}, ErrFactorUnavailable
 	}
 	if !fac.none() {
@@ -401,7 +405,7 @@ func (f *Flow) secondFactorAlways(ctx context.Context, u User, ip, prefix string
 	if err != nil {
 		return Step{}, err
 	}
-	if fac.Unavailable && !fac.TOTP && !fac.Passkeys && !fac.Recovery {
+	if fac.blocked() {
 		return Step{}, ErrFactorUnavailable
 	}
 	if !fac.none() {
@@ -507,6 +511,9 @@ func (f *Flow) retryPending(ctx context.Context, p pendingLogin, ip, reason stri
 	if err != nil {
 		return Step{}, err
 	}
+	if fac.blocked() {
+		return Step{}, ErrFactorUnavailable
+	}
 	return Step{Kind: StepSecondFactor, Handle: f.pending.Mint(p), Factors: fac}, errors.New(reason)
 }
 
@@ -536,6 +543,9 @@ func (f *Flow) pendingFactors(ctx context.Context, p pendingLogin, msg string) (
 	fac, err := f.UserFactors(ctx, p.userID)
 	if err != nil {
 		return Step{}, err
+	}
+	if fac.blocked() {
+		return Step{}, ErrFactorUnavailable
 	}
 	if fac.none() {
 		// The user's second factor was cleared on another device mid-login.

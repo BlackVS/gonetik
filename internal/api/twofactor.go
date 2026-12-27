@@ -190,6 +190,20 @@ func (s *Server) authStack() (*authflow.Flow, authflow.PasskeyService, error) {
 	return fl, wam, nil
 }
 
+// Only use after the user has proved their password or authenticated.
+func (ws webSessions) keyGuidance() string {
+	switch {
+	case ws.s.PasskeyFactory == nil && externalURLIsIP(ws.s.ExternalURL):
+		return "This edition does not support keys and the configured URL uses an IP address. Ask your administrator to restore key support and the original hostname."
+	case ws.s.PasskeyFactory == nil:
+		return "This edition does not support passkeys or security keys. Ask your administrator to restore key support or reset your second factors."
+	case externalURLIsIP(ws.s.ExternalURL):
+		return "The configured URL uses an IP address. Ask your administrator to restore the hostname used to register your key."
+	default:
+		return "Ask your administrator to check the passkey configuration."
+	}
+}
+
 // flowErr translates the flow's storage sentinel for the UI: the flow keeps
 // its message opaque on purpose (its error strings are shown to end users),
 // carrying the cause only via errors.Unwrap — so this is the one place the
@@ -198,6 +212,9 @@ func (s *Server) authStack() (*authflow.Flow, authflow.PasskeyService, error) {
 // flow's remaining messages ("bad code", throttle waits) are user-facing by
 // contract.
 func (ws webSessions) flowErr(op string, err error) error {
+	if err == authflow.ErrFactorUnavailable {
+		return fmt.Errorf("%w. %s", err, ws.keyGuidance())
+	}
 	if err == nil || !errors.Is(err, authflow.ErrStorage) {
 		return err
 	}

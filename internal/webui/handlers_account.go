@@ -189,6 +189,10 @@ func (u *ui) accountTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := u.Sessions.DisableTOTP(r.Context(), user.ID, ClientIP(r)); err != nil {
+		if errors.Is(err, ErrKeepTOTP) {
+			u.fail(w, r, http.StatusConflict, err.Error())
+			return
+		}
 		u.fail(w, r, http.StatusInternalServerError, "storage error")
 		return
 	}

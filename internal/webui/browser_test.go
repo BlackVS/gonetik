@@ -250,6 +250,45 @@ func TestBrowserErrorBannerIsOnScreen(t *testing.T) {
 		"happen — the same symptom as the button doing nothing at all", scrollY, scrolledTo)
 }
 
+func TestBrowserAccountDismissPreviousError(t *testing.T) {
+	ctx, _ := browserOpen(t, 390, 844, "/ui/account", func(st *sqlite.Store) {
+		if err := st.SetUserTOTP(t.Context(), 1, []byte("fixture")); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.ConfirmUserTOTP(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+	})
+	failDisable := chromedp.Tasks{
+		chromedp.Click(`[data-open-dialog="disable-totp"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`#disable-totp input[name=password]`, "wrong-password", chromedp.ByQuery),
+		chromedp.Click(`#disable-totp button[type=submit]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#flash .banner-error`, chromedp.ByQuery),
+	}
+	var stale, overflow bool
+	if err := chromedp.Run(ctx,
+		failDisable,
+		chromedp.SendKeys(`#flash button[aria-label="Dismiss error"]`, kb.Enter, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`#flash .banner-error`, chromedp.ByQuery),
+		failDisable,
+		// Empty required fields block submission but the prior error is stale.
+		chromedp.Click(`form[action="/ui/account/password"] button`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`#flash .banner-error`, chromedp.ByQuery),
+		failDisable,
+		chromedp.Click(`[data-open-dialog="regen-codes"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#regen-codes[open]`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector('#flash .banner-error')`, &stale),
+		chromedp.Click(`#regen-codes button[type=submit]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#page pre.conf`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.scrollWidth > window.innerWidth`, &overflow),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if stale || overflow {
+		t.Fatalf("old error on next dialog = %t, horizontal overflow = %t", stale, overflow)
+	}
+}
+
 // TestBrowserPageDoesNotNestInItself: an account action re-renders the whole
 // page. Without the #page retarget htmx swaps that response into the posting
 // form, and the entire account page appears a second time, nested inside one of

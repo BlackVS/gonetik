@@ -194,10 +194,37 @@
 		window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 	}
 
-	// Success banners auto-dismiss after a few seconds; error banners persist
-	// until replaced. Runs on load and after every htmx swap (flash messages
-	// arrive both server-rendered via ?flash= and as swapped fragments).
+	// Clear the previous action's error before a new response can arrive.
+	// Background swaps must not dismiss errors the operator has yet to read.
+	function clearFlashErrors() {
+		document.querySelectorAll("#flash > .banner-error").forEach(function (b) { b.remove(); });
+	}
+	// Native validation can stop a button activation before submit fires.
+	document.addEventListener("click", function (e) {
+		var button = e.target.closest("button, input");
+		if (button && button.type === "submit" && button.form && !button.matches(":disabled")) {
+			clearFlashErrors();
+		}
+	}, true);
+	document.addEventListener("submit", function (e) {
+		if (e.submitter) {
+			clearFlashErrors();
+		}
+	}, true);
+
+	// Prepare server-rendered and swapped banners. Only successes time out.
 	function dismissBanners() {
+		document.querySelectorAll("#flash > .banner-error").forEach(function (b) {
+			if (b.querySelector(".flash-close")) {
+				return;
+			}
+			var close = document.createElement("button");
+			close.type = "button";
+			close.className = "flash-close";
+			close.setAttribute("aria-label", "Dismiss error");
+			close.addEventListener("click", function () { b.remove(); });
+			b.appendChild(close);
+		});
 		document.querySelectorAll("#flash .banner-ok").forEach(function (b) {
 			if (b.dataset.dismiss) {
 				return;
@@ -307,6 +334,7 @@
 		if (!d) {
 			return;
 		}
+		clearFlashErrors();
 		var byPointer = e.detail > 0;
 		// Never carry a typed password across a dialog's lifetime: a rejected
 		// attempt (the dialog closes on every response) must not leave the

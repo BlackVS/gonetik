@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/domain"
@@ -14,7 +15,8 @@ import (
 // Current-minute slots are left to the scheduler before declaring missing work.
 // Pending budgets include normal execution, retries and dispatcher ticks, not
 // an operator grace period. Interval phases are not durable and are excluded.
-func (s *Store) ReconcileBackupOverdue(ctx context.Context, at time.Time, pendingBudgets map[domain.JobKind]time.Duration) error {
+// Unavailable schedules lose their deadline anchor just like disabled ones.
+func (s *Store) ReconcileBackupOverdue(ctx context.Context, at time.Time, pendingBudgets map[domain.JobKind]time.Duration, unavailable ...domain.JobKind) error {
 	defs, err := s.ListJobDefs(ctx)
 	if err != nil {
 		return err
@@ -22,7 +24,8 @@ func (s *Store) ReconcileBackupOverdue(ctx context.Context, at time.Time, pendin
 	for _, def := range defs {
 		schedule, parseErr := cron.ParseStandard(def.CronExpr)
 		_, interval := schedule.(cron.ConstantDelaySchedule)
-		eligible := def.Enabled && (def.Kind == domain.JobConfigBackup || def.Kind == domain.JobBinaryBackup || def.Kind == domain.JobExternalCopy) && parseErr == nil && !interval
+		backup := def.Kind == domain.JobConfigBackup || def.Kind == domain.JobBinaryBackup || def.Kind == domain.JobExternalCopy
+		eligible := def.Enabled && backup && !slices.Contains(unavailable, def.Kind) && parseErr == nil && !interval
 		if eligible {
 			eligible = !schedule.Next(at.In(time.Local)).IsZero()
 		}

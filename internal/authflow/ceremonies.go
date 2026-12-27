@@ -13,7 +13,7 @@ type FactorInventory interface {
 }
 
 var (
-	ErrFactorUnavailable = errors.New("an enrolled second factor is unavailable in this edition; use an edition that supports it or contact an administrator")
+	ErrFactorUnavailable = errors.New("Your registered key is unavailable")
 	ErrCloneWarning      = errors.New("authflow: cloned credential refused")
 	ErrCeremonyExpired   = errors.New("authflow: ceremony expired")
 )

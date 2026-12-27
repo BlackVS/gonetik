@@ -137,6 +137,8 @@ func (u *ui) finishLoginErr(w http.ResponseWriter, r *http.Request, res LoginRes
 	case !res.TOTP && res.Passkeys:
 		// Nothing to type: this user's only second factor is a passkey.
 		d.Step = loginStepPasskey
+	case !res.TOTP && res.Recovery:
+		d.Step = loginStepRecovery
 	default:
 		d.Step = loginStepTOTP
 	}

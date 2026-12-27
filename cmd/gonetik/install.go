@@ -57,6 +57,9 @@ func installCmd() *cobra.Command {
 		Use: "install", Short: "Install a fresh Linux systemd service (wizard or headless)",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if edition.Current().Name == "community" && o.TLS != "" && o.TLS != "self-signed" {
+				return errors.New("use --tls self-signed in Community. Custom certificates and Let's Encrypt require Home or Pro")
+			}
 			if err := installPlatform(); err != nil {
 				return err
 			}
@@ -96,9 +99,6 @@ func installCmd() *cobra.Command {
 				if _, err := embeddedReleaseKey(); err != nil {
 					return fmt.Errorf("cannot enable web upgrades: %w", err)
 				}
-			}
-			if edition.Current().Name == "community" && o.TLS == "provided" {
-				return errors.New("custom certificates for new installations require Home or Pro; use --tls self-signed in Community")
 			}
 			p, err := prepareInstall(o, time.Now())
 			if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/BlackVS/gonetik/internal/capability"
 	"github.com/BlackVS/gonetik/internal/config"
 	"github.com/BlackVS/gonetik/internal/domain"
@@ -113,6 +114,62 @@ func TestMissingReportsRefuseBeforeAdmissionOrSend(t *testing.T) {
 	requireUnavailable(err) // Fails before reading even the retained send fence.
 	_, err = e.BuildFleetReport(ctx, sqlite.ReportIntent{}, time.Now())
 	requireUnavailable(err)
+}
+
+func TestRetainedCopyDeadlines(t *testing.T) {
+	ctx := context.Background()
+	e, st := testEngine(t, nil, nil)
+	device, err := st.CreateDevice(ctx, domain.Device{Name: "fixture", Address: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := st.SaveS3Destination(ctx, 0, 0, "fixture", "admin", func(int64) ([]byte, error) { return []byte("sealed"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []domain.JobKind{domain.JobExternalCopy, domain.JobConfigBackup, domain.JobBinaryBackup} {
+		d := domain.JobDefinition{Name: string(kind), Kind: kind, Enabled: true, CronExpr: "CRON_TZ=UTC * * * * *", Targets: domain.TargetSelector{Devices: []int64{device}}}
+		if kind == domain.JobExternalCopy {
+			d.Params = map[string]string{"destination_id": fmt.Sprint(dest)}
+		}
+		if _, err = st.CreateJobDef(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := st.ListJobDefs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
+	check := func(minutes int, want int) {
+		t.Helper()
+		if err := e.checkBackupOverdue(ctx, at.Add(time.Duration(minutes)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		alerts, err := st.ListBackupAlerts(ctx, 10)
+		if err != nil || len(alerts) != want {
+			t.Fatalf("minute %d: got %d alerts, want %d: %v", minutes, len(alerts), want, err)
+		}
+		for _, a := range alerts {
+			if a.BackupType == "external_copy" && want < 3 {
+				t.Fatal("unexpected external copy alert")
+			}
+		}
+	}
+	adapter := e.ExternalCopies
+	check(0, 0)
+	e.ExternalCopies = nil
+	check(3, 2)
+	check(6, 2)
+	after, err := st.ListJobDefs(ctx)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("monitor changed definitions", err)
+	}
+	if adapter != nil {
+		e.ExternalCopies = adapter
+		check(9, 2)
+		check(12, 3)
+	}
 }
 
 func TestStartupLeavesUnavailableRunningWorkUntouched(t *testing.T) {

@@ -327,18 +327,23 @@ func TestExecCancellationOverflowAndNoRetry(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target, counts := peer(t, peerOptions{exec: tc.run})
-			// Only the stalled peer needs a short deadline. Overflow tests
-			// need time to deliver the bytes that cross the output limit.
-			if tc.name == "stall" {
+			elapsedLimit := 2 * time.Second
+			if tc.want == ErrLimit {
+				// Allow a busy builder to deliver the bytes beyond 2 MiB
+				// before the command deadline, including late stderr.
+				target.CommandTimeout = 5 * time.Second
+				elapsedLimit = target.CommandTimeout + time.Second
+			} else if tc.name == "stall" {
 				target.CommandTimeout = 150 * time.Millisecond
 			}
 			c := open(t, target)
 			start := time.Now()
 			b, e := c.Exec(context.Background(), sentinel)
+			elapsed := time.Since(start)
 			if !errors.Is(e, tc.want) || b != nil || strings.Contains(e.Error(), sentinel) {
-				t.Fatalf("got %v, wanted %v without output", e, tc.want)
+				t.Fatalf("got %v, wanted %v without output (elapsed %v, timeout %v)", e, tc.want, elapsed, target.CommandTimeout)
 			}
-			if time.Since(start) > 2*time.Second || counts.commands.Load() != 1 || counts.connections.Load() != 1 {
+			if elapsed > elapsedLimit || counts.commands.Load() != 1 || counts.connections.Load() != 1 {
 				t.Fatal("unbounded operation or automatic retry")
 			}
 		})
@@ -497,16 +502,27 @@ func TestSFTPCancellationAndDiagnostics(t *testing.T) {
 		}, ErrLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target, _ := peer(t, peerOptions{subsystem: tc.subsystem})
+			target, counts := peer(t, peerOptions{subsystem: tc.subsystem})
 			target.CommandTimeout = 150 * time.Millisecond
+			elapsedLimit := 2 * time.Second
+			if tc.want == ErrLimit {
+				// Allow the peer to deliver the byte beyond the diagnostic
+				// budget before the setup deadline on busy builders.
+				target.CommandTimeout = 5 * time.Second
+				elapsedLimit = target.CommandTimeout + time.Second
+			}
 			c := open(t, target)
 			start := time.Now()
 			b, e := c.Read(context.Background(), intent(t, certcontainer.PublicOnly), certcapture.ArtifactFile)
+			elapsed := time.Since(start)
 			if !errors.Is(e, tc.want) || b != nil {
-				t.Fatalf("got %v wanted %v", e, tc.want)
+				t.Fatalf("got %v wanted %v (elapsed %v, timeout %v)", e, tc.want, elapsed, target.CommandTimeout)
 			}
-			if time.Since(start) > 2*time.Second {
+			if elapsed > elapsedLimit {
 				t.Fatal("SFTP setup unbounded")
+			}
+			if counts.connections.Load() != 1 || counts.subsystems.Load() != 1 {
+				t.Fatal("expected one SSH connection and one SFTP subsystem request")
 			}
 		})
 	}

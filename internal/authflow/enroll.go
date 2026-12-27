@@ -122,6 +122,17 @@ func (f *Flow) DisableTOTP(ctx context.Context, userID, ip string) error {
 	if f.cfg.TOTP == nil {
 		return errors.New("TOTP is not enabled")
 	}
+	// Disabling the authenticator also removes its recovery codes. A
+	// retained key without a ceremony adapter would then block every login.
+	if f.cfg.Passkeys == nil {
+		regular, hardware, err := f.cfg.FactorInventory.EnrolledKeys(ctx, userID)
+		if err != nil {
+			return storageError{cause: err}
+		}
+		if regular || hardware {
+			return ErrFactorUnavailable
+		}
+	}
 	if err := f.cfg.TOTP.DeleteTOTP(ctx, userID); err != nil {
 		return storageError{cause: err}
 	}

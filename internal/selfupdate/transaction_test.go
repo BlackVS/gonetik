@@ -55,17 +55,20 @@ func (h *transactionHost) Backup(_ context.Context, dir string) error {
 	}
 	return os.WriteFile(filepath.Join(dir, "old-binary"), data, 0600)
 }
-func (h *transactionHost) Replace(context.Context, Candidate) error {
+func (h *transactionHost) Replace(context.Context, Candidate) (bool, error) {
 	if h.active || !h.locked {
-		return errors.New("replacement without stopped exclusive state")
+		return false, errors.New("replacement without stopped exclusive state")
+	}
+	if h.fail == "before-rename" {
+		return true, errors.New("staging failed")
 	}
 	if err := os.WriteFile(filepath.Join(h.dir, "installed"), []byte("new"), 0600); err != nil {
-		return err
+		return false, err
 	}
 	if h.fail == "replace" {
-		return errors.New("uncertain replacement")
+		return false, errors.New("uncertain replacement")
 	}
-	return nil
+	return false, nil
 }
 func (h *transactionHost) Start(context.Context) error {
 	if h.locked {
@@ -128,6 +131,85 @@ func TestUpgradeTransactionFailures(t *testing.T) {
 				if readErr != nil || stored.Phase != op.Phase {
 					t.Fatalf("missing durable result: %v", readErr)
 				}
+			}
+		})
+	}
+}
+
+func TestRecoverFailedReplacement(t *testing.T) {
+	for _, failure := range []string{"before-rename", "replace"} {
+		t.Run(failure, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			h := &transactionHost{dir: dir, active: true, fail: failure}
+			if err := os.WriteFile(filepath.Join(dir, "installed"), []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			candidate := Candidate{Release: Manifest{Version: "v0.9.0"}, Artifact: Artifact{
+				SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("new"))), Bytes: 3,
+			}}
+			state := filepath.Join(dir, "upgrade")
+			op, err := Apply(ctx, state, candidate, h)
+			if err == nil || h.active || h.locked || op.Phase != "recovery_required" {
+				t.Fatalf("expected stopped service pending recovery, got %s, %v", op.Phase, err)
+			}
+			want := "completed"
+			if failure == "before-rename" {
+				want = "failed_before_replace"
+				h.fail = "health"
+				if _, err := Recover(ctx, state, h); err == nil || h.active || h.locked {
+					t.Fatal("failed recovery left the service active or locked")
+				}
+				h.fail = ""
+			}
+			got, err := Recover(ctx, state, h)
+			if err != nil || got.Phase != want || !h.active || h.locked {
+				t.Fatalf("want %s, got %s, %v", want, got.Phase, err)
+			}
+			stored, err := ReadOperation(state)
+			if err != nil || stored.ID != op.ID || stored.BackupDir != op.BackupDir || stored.Phase != want {
+				t.Fatalf("recovery journal mismatch: %v", err)
+			}
+			if b, err := os.ReadFile(filepath.Join(op.BackupDir, "old-binary")); err != nil || string(b) != "old" {
+				t.Fatal("missing rollback evidence")
+			}
+		})
+	}
+}
+
+func TestPreviousRecoveryRequiresRecordedIdentity(t *testing.T) {
+	for _, mismatch := range []string{"version", "size", "hash", "missing-hash", "converted", "unmarked"} {
+		t.Run(mismatch, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			h := &transactionHost{dir: dir}
+			if err := os.WriteFile(filepath.Join(dir, "installed"), []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			previous, err := h.Current(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			op := Operation{Phase: "recovery_required", RecoveryPrevious: true, Previous: previous}
+			switch mismatch {
+			case "version":
+				op.Previous.Release.Version = "v0.8.2"
+			case "size":
+				op.Previous.Artifact.Bytes++
+			case "hash":
+				op.Previous.Artifact.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("bad")))
+			case "missing-hash":
+				op.Previous.Artifact.SHA256 = ""
+			case "converted":
+				op.StateMutation = true
+			case "unmarked":
+				op.RecoveryPrevious = false
+			}
+			if err := saveOperation(dir, op); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Recover(ctx, dir, h); err == nil || h.active || h.locked {
+				t.Fatal("unsafe recovery accepted")
 			}
 		})
 	}

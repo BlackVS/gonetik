@@ -171,7 +171,7 @@ func (e *Engine) checkBackupOverdue(ctx context.Context, at time.Time) error {
 	}
 	// Three bounded copy attempts, the one/two-minute backoffs and dispatch ticks.
 	budgets[domain.JobExternalCopy] = 3*45*time.Minute + 3*time.Minute + 6*time.Second
-	return e.Store.ReconcileBackupOverdue(ctx, at, budgets)
+	return e.Store.ReconcileBackupOverdue(ctx, at, budgets, e.unavailableJobKinds()...)
 }
 
 // ClassifyDeliveryResult preserves the common durable retry and acceptance

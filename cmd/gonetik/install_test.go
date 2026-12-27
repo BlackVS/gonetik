@@ -25,6 +25,28 @@ func installTestOptions() installOptions {
 	return installOptions{URL: "https://gonetik.example.test", Listen: "127.0.0.1:443", Admin: "admin", TLS: "self-signed"}
 }
 
+func TestCommunityInstallRejectsTLSBeforeSetup(t *testing.T) {
+	if edition.Current().Name != "community" {
+		t.Skip("Community installer policy")
+	}
+	for _, mode := range []string{"provided", "letsencrypt", "unknown-mode"} {
+		for _, flags := range [][]string{nil, {"--dry-run"}, {"--headless"}} {
+			cmd := installCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			args := append([]string{"--tls", mode}, flags...)
+			if err := cmd.ParseFlags(args); err != nil {
+				t.Fatal(err)
+			}
+			err := cmd.RunE(cmd, nil)
+			if err == nil || !strings.Contains(err.Error(), "--tls self-signed") ||
+				!strings.Contains(err.Error(), "Home or Pro") || strings.Contains(err.Error(), "unknown-mode") || out.Len() != 0 {
+				t.Errorf("%v: expected immediate Community TLS guidance, got %v and output %q", args, err, out.String())
+			}
+		}
+	}
+}
+
 func TestInstallSelfSignedIdentity(t *testing.T) {
 	now := time.Now()
 	for _, host := range []string{"Router.Example.test", "localhost", "192.0.2.7", "[::1]", "[2001:0db8:0000::0001]"} {

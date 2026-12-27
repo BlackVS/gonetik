@@ -21,7 +21,8 @@ type Host interface {
 	Stop(context.Context) error
 	LockState(context.Context) (io.Closer, error)
 	Backup(context.Context, string) error
-	Replace(context.Context, Candidate) error
+	// A true flag proves replacement failed before attempting atomic rename.
+	Replace(context.Context, Candidate) (beforeRename bool, err error)
 	Start(context.Context) error
 	Health(context.Context, Candidate) error
 }
@@ -217,7 +218,11 @@ func Apply(ctx context.Context, dir string, candidate Candidate, host Host) (ope
 		return operation, err
 	}
 	replacementPossible = true
-	if err = host.Replace(ctx, candidate); err != nil {
+	beforeRename, err := host.Replace(ctx, candidate)
+	if err != nil {
+		// Leave the service stopped. Only explicit recovery may restart the
+		// verified previous binary, and never over possibly converted state.
+		operation.RecoveryPrevious = beforeRename && !operation.StateMutation
 		return operation, err
 	}
 	if err = guard.Close(); err != nil {

@@ -71,6 +71,9 @@ func InspectEditionState(ctx context.Context, db *sql.DB, from, to, schemaMin, s
 	return inspectEditionTx(ctx, tx, from, to, schemaMin, schemaMax, require2FA)
 }
 
+// Preview and apply must suspend exactly the same active definitions.
+const proOnlySchedules = "enabled=1 AND kind IN ('report','external_copy','dns_forwarders')"
+
 func inspectEditionTx(ctx context.Context, tx *sql.Tx, from, to, lo, hi string, require2FA bool) (EditionPlan, error) {
 	out := EditionPlan{From: from, To: to, Schedules: []EditionSchedule{}}
 	var schema string
@@ -110,7 +113,7 @@ func inspectEditionTx(ctx context.Context, tx *sql.Tx, from, to, lo, hi string, 
 		if custody != 0 {
 			return out, errors.New("unfinished external-copy custody blocks Home conversion; reconcile it using Pro first")
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id,name,kind,coalesce(cron_expr,''),params,target_selector FROM job_definitions WHERE enabled=1 AND kind IN ('report','external_copy') ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, `SELECT id,name,kind,coalesce(cron_expr,''),params,target_selector FROM job_definitions WHERE `+proOnlySchedules+` ORDER BY id`)
 		if err != nil {
 			return out, err
 		}
@@ -218,7 +221,21 @@ func applyEditionTx(ctx context.Context, tx *sql.Tx, plan EditionPlan, lo, hi st
 		if _, err = tx.ExecContext(ctx, `UPDATE s3_alerts SET delivery_state='suspended',detail='Suspended by Home conversion; retained for history.',lease_owner='',lease_until=0 WHERE delivery_state IN ('pending','sending')`); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE job_definitions SET enabled=0 WHERE enabled=1 AND kind IN ('report','external_copy')`); err != nil {
+		// Home may never run deadline monitoring. Invalidate the previous
+		// generation now, including successful copies without a watch:
+		// a new watch would otherwise start at their last success.
+		if _, err = tx.ExecContext(ctx, `INSERT INTO backup_schedule_watch(device_id,definition_id,fingerprint,anchor_at)
+			SELECT DISTINCT r.device_id,d.id,'','' FROM job_definitions d
+			JOIN job_runs r ON r.definition_id=d.id JOIN devices v ON v.id=r.device_id
+			WHERE d.enabled=1 AND d.kind='external_copy' AND r.kind='external_copy' AND r.state='succeeded'
+			ON CONFLICT(device_id,definition_id) DO NOTHING`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE backup_schedule_watch SET fingerprint='' WHERE definition_id IN
+			(SELECT id FROM job_definitions WHERE enabled=1 AND kind='external_copy')`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE job_definitions SET enabled=0 WHERE `+proOnlySchedules); err != nil {
 			return err
 		}
 		if err = setNotificationChannelSuspended(ctx, tx, "webhook", true, "updater"); err != nil {

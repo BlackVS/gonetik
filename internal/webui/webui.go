@@ -109,6 +109,8 @@ func (s Session) IsAdmin() bool {
 var (
 	// ErrAlreadyEnrolled: a confirmed authenticator already exists (409).
 	ErrAlreadyEnrolled = errors.New("an authenticator is already enrolled")
+	// ErrKeepTOTP: disabling the authenticator would lock the user out (409).
+	ErrKeepTOTP = errors.New("Keep your authenticator enabled. Turning it off would also remove your recovery codes and block sign-in")
 	// ErrBadCode: the confirmation code did not verify (400).
 	ErrBadCode = errors.New("that code is not right — check your authenticator and try again")
 	// ErrEnrollExpired: no staged enrollment to confirm (400, restart).

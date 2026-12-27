@@ -14,6 +14,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/BlackVS/gonetik/internal/authflow"
 
@@ -65,7 +66,11 @@ func (ws webSessions) DisableTOTP(ctx context.Context, userID int64, ip string) 
 	if err != nil {
 		return err
 	}
-	return ws.flowErr("disable totp", fl.DisableTOTP(ctx, flowID(userID), ip))
+	err = fl.DisableTOTP(ctx, flowID(userID), ip)
+	if err == authflow.ErrFactorUnavailable {
+		return fmt.Errorf("%w. %s", webui.ErrKeepTOTP, ws.keyGuidance())
+	}
+	return ws.flowErr("disable totp", err)
 }
 
 // RegenerateRecovery replaces the user's recovery codes with a fresh set.

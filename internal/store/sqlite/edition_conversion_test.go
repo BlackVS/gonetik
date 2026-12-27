@@ -42,16 +42,29 @@ func conversionFixture(t *testing.T) (*Store, string) {
 func TestEditionConversionPreservesStateAndDoesNotResume(t *testing.T) {
 	s, path := conversionFixture(t)
 	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO job_definitions(name,kind,cron_expr,params) VALUES('Forwarders','dns_forwarders','0 8 * * 0','{"probe":"keep"}')`); err != nil {
+		t.Fatal(err)
+	}
 	lo, hi := SupportedSchemaRange()
 	plan, err := InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Schedules) != 2 || plan.StorageMonitors != 1 || plan.PendingStorage != 1 {
+	if len(plan.Schedules) != 3 || plan.Schedules[2].Kind != "dns_forwarders" || plan.StorageMonitors != 1 || plan.PendingStorage != 1 {
 		t.Fatalf("preview: %+v", plan)
 	}
 	if _, err = ApplyEditionState(ctx, s.db, nil, plan, lo, hi, true); err == nil {
 		t.Fatal("conversion without exclusive owner")
+	}
+	if _, err = s.db.Exec(`UPDATE job_definitions SET cron_expr='0 9 * * 0' WHERE kind='dns_forwarders'`); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged, err := ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err == nil || !unchanged {
+		t.Fatal("changed forwarder schedule escaped preview", err)
+	}
+	plan, err = InspectEditionState(ctx, s.db, "pro", "home", lo, hi, true)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err != nil {
 		t.Fatal(err)
@@ -88,10 +101,82 @@ func TestEditionConversionPreservesStateAndDoesNotResume(t *testing.T) {
 	if err = s.db.QueryRow(`SELECT delivery_state FROM s3_alerts`).Scan(&delivery); err != nil || delivery != "suspended" {
 		t.Fatal("replayed alert", delivery, err)
 	}
+	var params string
+	if err = s.db.QueryRow(`SELECT params FROM job_definitions WHERE kind='dns_forwarders' AND enabled=0`).Scan(&params); err != nil || params != `{"probe":"keep"}` {
+		t.Fatal("lost forwarder schedule", err)
+	}
 	s.Close()
 	if wrong, err := OpenEdition(path, "home"); err == nil {
 		wrong.Close()
 		t.Fatal("started wrong edition")
+	}
+}
+
+func TestSuspendedCopyWatch(t *testing.T) {
+	for _, mode := range []string{"watched", "history only"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := conversionFixture(t)
+			ctx := context.Background()
+			device, err := s.CreateDevice(ctx, domain.Device{Name: "fixture", Address: "fixture"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := s.CreateJobDef(ctx, domain.JobDefinition{Name: "copy", Kind: domain.JobExternalCopy, Enabled: true, CronExpr: "CRON_TZ=UTC * * * * *", Targets: domain.TargetSelector{Devices: []int64{device}}, Params: map[string]string{"destination_id": "1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			def, err := s.JobDefByID(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
+			stamp := at.Format(time.RFC3339)
+			if _, err = s.db.Exec(`INSERT INTO job_runs(id,device_id,definition_id,kind,state,queued_at,finished_at) VALUES(1,?,?,'external_copy','succeeded',?,?)`, device, id, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.db.Exec(`INSERT INTO external_copies(run_id,device_id,definition_id,destination_id,operation_id,intent,closed,transfer_receipt)
+				VALUES(1,?,?,1,'fixture',json_object('scheduled',1,'definition_version',?),1,'receipt')`, device, id, JobDefinitionVersion(def)); err != nil {
+				t.Fatal(err)
+			}
+			check := func(minutes, want int) {
+				t.Helper()
+				budgets := map[domain.JobKind]time.Duration{domain.JobExternalCopy: time.Minute, domain.JobConfigBackup: time.Minute}
+				if err := s.ReconcileBackupOverdue(ctx, at.Add(time.Duration(minutes)*time.Minute), budgets); err != nil {
+					t.Fatal(err)
+				}
+				var n int
+				if err := s.db.QueryRow("SELECT count(*) FROM backup_alerts WHERE definition_id=?", id).Scan(&n); err != nil || n != want {
+					t.Fatalf("minute %d: got %d alerts, want %d: %v", minutes, n, want, err)
+				}
+			}
+			if mode == "watched" {
+				check(0, 0)
+			}
+			// No monitoring tick in Home before returning to Pro.
+			lo, hi := SupportedSchemaRange()
+			for _, pair := range [][2]string{{"pro", "home"}, {"home", "pro"}} {
+				plan, err := InspectEditionState(ctx, s.db, pair[0], pair[1], lo, hi, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = ApplyEditionState(ctx, s.db, s.owner, plan, lo, hi, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			def, err = s.JobDefByID(ctx, id)
+			if err != nil || def.Enabled {
+				t.Fatal("copy resumed", err)
+			}
+			if err = s.SetExternalCopyEnabled(ctx, id, JobDefinitionVersion(def), true, 1, 1); err != nil {
+				t.Fatal(err)
+			}
+			check(10, 0)
+			check(13, 1)
+			var receipt string
+			if err = s.db.QueryRow("SELECT transfer_receipt FROM external_copies WHERE run_id=1 AND closed=1").Scan(&receipt); err != nil || receipt != "receipt" {
+				t.Fatal("lost copy history", err)
+			}
+		})
 	}
 }
 
