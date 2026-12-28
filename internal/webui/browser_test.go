@@ -47,6 +47,41 @@ func browserPage(t *testing.T, width, height int64) (context.Context, string) {
 	return browserOpen(t, width, height, "/ui/account", nil)
 }
 
+func TestBrowserAddDeviceBackdrop(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, base := browserOpen(t, width, 844, "/ui/devices", nil)
+			open := chromedp.Click(`[data-open-dialog="add-device"]`, chromedp.ByQuery)
+			var preserved bool
+			if err := chromedp.Run(ctx,
+				open,
+				chromedp.SendKeys(`#add-device input[name=name]`, "edge-lab", chromedp.ByQuery),
+				chromedp.MouseClickXY(1, 1),
+				chromedp.Evaluate(`document.querySelector('#add-device:modal input[name=name]')?.value === 'edge-lab'`, &preserved),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !preserved {
+				t.Fatal("backdrop click dismissed Add device or lost the name")
+			}
+			if err := chromedp.Run(ctx,
+				chromedp.Click(`#add-device button[type=button]`, chromedp.ByQuery),
+				chromedp.WaitNotPresent(`#add-device[open]`, chromedp.ByQuery),
+				open,
+				chromedp.KeyEvent(kb.Escape),
+				chromedp.WaitNotPresent(`#add-device[open]`, chromedp.ByQuery),
+				chromedp.Navigate(base+"/ui/jobs"),
+				chromedp.Click(`[data-open-dialog="new-job"]`, chromedp.ByQuery),
+				chromedp.WaitVisible(`#new-job[open]`, chromedp.ByQuery),
+				chromedp.MouseClickXY(1, 1),
+				chromedp.WaitNotPresent(`#new-job[open]`, chromedp.ByQuery),
+			); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestBrowserBackupSetup(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
@@ -156,6 +191,35 @@ func browserOpen(t *testing.T, width, height int64, path string, seed func(*sqli
 	return ctx, base
 }
 
+func TestBrowserAccountPasswordConfirmation(t *testing.T) {
+	for _, width := range []int64{390, 1280} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, _ := browserPage(t, width, 844)
+			const confirm = `.account-password input[name="confirm"][type="password"][autocomplete="new-password"][required]`
+			const submit = `.account-password button`
+			var invalid, overflow bool
+			if err := chromedp.Run(ctx,
+				chromedp.SendKeys(`.account-password input[name="current"]`, "wrong-password", chromedp.ByQuery),
+				chromedp.SendKeys(`.account-password input[name="new"]`, "new-password", chromedp.ByQuery),
+				chromedp.Click(submit, chromedp.ByQuery),
+				chromedp.Evaluate(`document.activeElement.matches('.account-password input[name="confirm"]:invalid')`, &invalid),
+				chromedp.SendKeys(confirm, "new-passwOrd", chromedp.ByQuery),
+				chromedp.Click(submit, chromedp.ByQuery),
+				chromedp.Poll(`document.querySelector('#flash')?.textContent.includes("New passwords do not match")`, nil),
+				chromedp.Evaluate(`document.documentElement.scrollWidth > window.innerWidth`, &overflow),
+				chromedp.SetValue(confirm, "new-password", chromedp.ByQuery),
+				chromedp.Click(submit, chromedp.ByQuery),
+				chromedp.Poll(`document.querySelector('#flash')?.textContent.includes("current password is wrong") && !document.querySelector('#flash').textContent.includes("do not match")`, nil),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !invalid || overflow {
+				t.Fatalf("empty confirmation focused = %v, horizontal overflow = %v", invalid, overflow)
+			}
+		})
+	}
+}
+
 // TestBrowserErrorBannerRenders: htmx does not swap 4xx bodies by default, so
 // without the beforeSwap handler in app.js the server's error reaches the
 // browser and is thrown away — the button disables, re-enables, and nothing
@@ -167,6 +231,7 @@ func TestBrowserErrorBannerRenders(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.SendKeys(`input[name="current"]`, "wrong-password", chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="new"]`, "a-long-enough-password", chromedp.ByQuery),
+		chromedp.SendKeys(`.account-password input[name="confirm"]`, "a-long-enough-password", chromedp.ByQuery),
 		chromedp.Click(`form[action="/ui/account/password"] button`, chromedp.ByQuery),
 		chromedp.Text(`#flash .banner-error`, &banner, chromedp.ByQuery, chromedp.NodeVisible),
 	); err != nil {
@@ -199,6 +264,7 @@ func TestBrowserErrorBannerIsOnScreen(t *testing.T) {
 		chromedp.Evaluate(`
 			document.querySelector('input[name="current"]').value = "wrong-password";
 			document.querySelector('input[name="new"]').value = "a-long-enough-password";
+			document.querySelector('.account-password input[name="confirm"]').value = "a-long-enough-password";
 			window.scrollTo(0, document.body.scrollHeight);
 			window.scrollY;
 		`, &scrolledTo),
@@ -248,6 +314,52 @@ func TestBrowserErrorBannerIsOnScreen(t *testing.T) {
 	t.Fatalf("the error banner never came on screen (scrollY settled at %.0f, was %.0f): "+
 		"it rendered off-screen or behind the sticky top bar, so the user sees nothing "+
 		"happen — the same symptom as the button doing nothing at all", scrollY, scrolledTo)
+}
+
+func TestBrowserAccountRapidReopen(t *testing.T) {
+	for _, width := range []int64{390, 1280} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, _ := browserOpen(t, width, 844, "/ui/account", func(st *sqlite.Store) {
+				if err := st.SetUserTOTP(t.Context(), 1, []byte("fixture")); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.ConfirmUserTOTP(t.Context(), 1); err != nil {
+					t.Fatal(err)
+				}
+			})
+			// Reopen in the same task so the browser must deliver the old
+			// close event after the new input, regardless of frame timing.
+			var blank, retained, cleared bool
+			if err := chromedp.Run(ctx,
+				chromedp.Click(`[data-open-dialog="disable-totp"]`, chromedp.ByQuery),
+				chromedp.Evaluate(`(() => {
+					const d = document.querySelector('#disable-totp');
+					const input = d.querySelector('input[type=password]');
+					window.closeCount = 0;
+					d.addEventListener('close', () => window.closeCount++);
+					input.value = 'first';
+					d.close();
+					const trigger = document.querySelector('[data-open-dialog="disable-totp"]');
+					trigger.focus();
+					trigger.click();
+					const empty = d.open && input.value === '';
+					input.value = 'second';
+					return empty;
+				})()`, &blank),
+				chromedp.Poll(`window.closeCount === 1`, nil),
+				chromedp.Evaluate(`document.querySelector('#disable-totp:modal input[type=password]')?.value === 'second'`, &retained),
+				chromedp.KeyEvent(kb.Escape),
+				chromedp.Poll(`window.closeCount === 2`, nil),
+				chromedp.Evaluate(`document.querySelector('#disable-totp input[type=password]').value === '' &&
+					document.activeElement.matches('[data-open-dialog="disable-totp"]')`, &cleared),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !blank || !retained || !cleared {
+				t.Fatalf("blank on reopen = %t, retained after stale close = %t, cleared with focus restored = %t", blank, retained, cleared)
+			}
+		})
+	}
 }
 
 func TestBrowserAccountDismissPreviousError(t *testing.T) {

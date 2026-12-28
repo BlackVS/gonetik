@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,17 @@ import (
 // any recovery watchdog) from "failed and possibly half-applied" (the
 // watchdog's restore is the only thing left that repairs the device).
 var ErrRollbackFailed = errors.New("safe-mode rollback failed")
+
+// RouterOSBoardless identifies platforms without RouterBOARD firmware.
+// A missing firmware version alone is not evidence of such a platform.
+func RouterOSBoardless(name, arch string) bool {
+	switch strings.ToLower(strings.TrimSpace(arch)) {
+	case "x86", "x86_64":
+		return true
+	}
+	board := strings.Fields(name)
+	return len(board) > 0 && (strings.EqualFold(board[0], "chr") || strings.EqualFold(board[0], "x86"))
+}
 
 // Capability flags what a driver can do. UI, API, and MCP layers hide
 // features whose capability is absent.

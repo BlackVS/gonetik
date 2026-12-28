@@ -102,6 +102,9 @@ Open **Devices → Add device** to connect a lab router. Follow the
 [illustrated first backup guide](docs/first-backup.md) to provision SSH,
 capture a plain configuration and schedule a nightly check for one router.
 
+[Router connection troubleshooting](docs/first-backup.md#router-connection-troubleshooting)
+covers wrong addresses, SSH ports and host key warnings.
+
 ![Community device page showing the example router edge-lab and its first plain snapshot](docs/images/first-backup.png)
 
 A successful check can reuse an unchanged snapshot. Compare **Taken** with

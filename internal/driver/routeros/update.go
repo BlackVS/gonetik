@@ -156,13 +156,9 @@ func (s *session) fillFirmware(ctx context.Context, info *driver.UpdateInfo) {
 		return
 	}
 	if resource, err := s.runner.Run(ctx, "/system/resource/print"); err == nil {
-		info.FirmwareUnsupported = boardless(rosparse.ParseKV(resource)["board-name"])
+		res := rosparse.ParseKV(resource)
+		info.FirmwareUnsupported = driver.RouterOSBoardless(res["board-name"], res["architecture-name"])
 	}
-}
-
-func boardless(name string) bool {
-	board := strings.ToLower(strings.TrimSpace(name))
-	return board == "chr" || strings.HasPrefix(board, "chr ") || board == "x86"
 }
 
 func boardVersions(kv map[string]string) (string, string) {
@@ -178,7 +174,7 @@ func (s *session) FirmwareStatus(ctx context.Context) (driver.FirmwareStatus, er
 	out, err := s.runner.Run(ctx, "/system/routerboard/print")
 	if err != nil {
 		facts, factsErr := s.Facts(ctx)
-		if factsErr == nil && boardless(facts.Board) {
+		if factsErr == nil && driver.RouterOSBoardless(facts.Board, facts.Arch) {
 			return driver.FirmwareStatus{}, nil
 		}
 		return driver.FirmwareStatus{}, fmt.Errorf("read RouterBOARD firmware: %w", err)

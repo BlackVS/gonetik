@@ -127,6 +127,8 @@ separate histories.
 
 ## If you get stuck
 
+For a wrong IP address or SSH port, [correct the existing device](#router-connection-troubleshooting).
+
 | Symptom | What to check |
 | --- | --- |
 | The browser refuses the HTTPS name | Check the name, certificate fingerprint and local trust. HSTS may prevent a browser exception. |
@@ -135,6 +137,57 @@ separate histories.
 | SSH rejects the account | Check that the script finished, the account is enabled, the public key was imported and the source prefix matches. |
 | The SSH key changed | Stop and verify the new fingerprint independently through WinBox or the console. Only review a replacement if the change was expected. |
 | No scheduled run appears | Check the job state, target name and server timezone. Allow a minute for schedule changes to load. |
+
+## Router connection troubleshooting
+
+### Correct the IP address or SSH port
+
+Keep the existing device. Changing its address preserves its history,
+credentials and pinned SSH host key. Use this procedure only for the same
+router. Check the new destination independently before connecting.
+
+Open a root shell on the machine running Gonetik. For Proxmox, open the
+Gonetik container's **Console**. These examples assume the standard Linux
+installation. Replace `edge-lab` with the name shown in **Devices**, which
+can differ from the RouterOS identity. Replace `192.0.2.25` with the
+router's management IP as reachable from Gonetik.
+
+Use this command to change the address and keep the current SSH port.
+
+```bash
+runuser -u gonetik -- /usr/local/bin/gonetik --config /etc/gonetik/config.yaml device set-address 'edge-lab' --address 192.0.2.25
+```
+
+If the SSH port also changed, use this command instead. Replace `2222`
+with the port shown in **IP → Services**.
+
+```bash
+runuser -u gonetik -- /usr/local/bin/gonetik --config /etc/gonetik/config.yaml device set-address 'edge-lab' --address 192.0.2.25 --port 2222
+```
+
+The command saves the address without testing it. Check the address and
+port on the device page. Select **Refresh device facts** or run this check
+from the same shell.
+
+```bash
+runuser -u gonetik -- /usr/local/bin/gonetik --config /etc/gonetik/config.yaml device check 'edge-lab'
+```
+
+Check that the identity and board match the intended router. On first
+contact, Gonetik saves the SSH host key even if login later fails. Look
+for `host key pinned (TOFU)` in the terminal output or the service journal.
+Compare its fingerprint with **IP → SSH** on the intended router through
+a trusted connection before starting backups.
+
+### If the check still fails
+
+| Symptom | Next step |
+| --- | --- |
+| `runuser: failed to execute gonetik: No such file or directory` | Use the full executable path above. If it is missing, confirm you opened the Gonetik guest and check the installed service path. |
+| Device not found | Copy the exact name from **Devices** and check that the command uses the service's configuration file. |
+| SSH works in a shell but Gonetik times out | Compare the saved address and port with the working command. Check routing, the source address after NAT, and RouterOS SSH service and firewall restrictions. |
+| Authentication failed | Check the dedicated SSH account and its public key. A successful login as a different user does not test the Gonetik account. |
+| Host key mismatch | Stop. Check for a wrong destination or reassigned IP. Verify the fingerprint through a trusted console. Never reset trust just to clear the warning. |
 
 Return to the [Community README](../README.md) or read about
 [recovering an archive](community-recovery.md).

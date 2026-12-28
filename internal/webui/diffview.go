@@ -68,11 +68,12 @@ func configLine(class, mark, text string) diffLine {
 func classifyUnified(unified string, out []diffLine) []diffLine {
 	// Normalize before splitting so CR does not become a second HTML line break.
 	unified = strings.ReplaceAll(unified, "\r\n", "\n")
+	// Inside a hunk, even an exact copy of the header pair is config text.
+	unified = strings.TrimPrefix(unified, "--- old\n+++ new\n")
 	for l := range strings.SplitSeq(strings.TrimSuffix(unified, "\n"), "\n") {
 		switch {
 		case strings.HasPrefix(l, "@@"):
 			out = append(out, diffLine{Class: "hunk", Text: l})
-		case strings.HasPrefix(l, "---"), strings.HasPrefix(l, "+++"):
 		case strings.HasPrefix(l, "+"):
 			out = append(out, configLine("add", "+", l[1:]))
 		case strings.HasPrefix(l, "-"):

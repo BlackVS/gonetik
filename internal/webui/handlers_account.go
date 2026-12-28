@@ -89,10 +89,18 @@ func (u *ui) accountPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	current := r.FormValue("current")
-	next := r.FormValue("new")
+	if err := r.ParseForm(); err != nil || len(r.PostForm["new"]) != 1 || len(r.PostForm["confirm"]) != 1 {
+		u.fail(w, r, http.StatusBadRequest, "Enter the new password twice.")
+		return
+	}
+	current := r.PostForm.Get("current")
+	next := r.PostForm.Get("new")
 	if len(next) < 8 {
 		u.fail(w, r, http.StatusBadRequest, "the new password must be at least 8 characters")
+		return
+	}
+	if next != r.PostForm.Get("confirm") {
+		u.fail(w, r, http.StatusBadRequest, "New passwords do not match. Enter the same password in both fields.")
 		return
 	}
 	valid, _, err := passwd.Verify(user.PasswordHash, current)

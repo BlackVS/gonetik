@@ -98,6 +98,57 @@ func TestBrowserRawDiffLineEndings(t *testing.T) {
 	}
 }
 
+func TestBrowserDiffContentAndCrossingEntries(t *testing.T) {
+	const path = "/ip firewall address-list\n"
+	const a = "add address=192.0.2.1 list=alpha"
+	const b = "add address=192.0.2.2 list=beta"
+	const c = "add address=192.0.2.3 list=alpha"
+	const d = "add address=192.0.2.0 list=beta"
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, base := browserOpen(t, width, 900, "/ui/diff", func(s *sqlite.Store) {
+				id, err := s.CreateDevice(context.Background(), domain.Device{Name: "diff-content", Address: "192.0.2.1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, raw := range []string{
+					"-- old\r\n--<script>before</script>\r\n",
+					"++ new\n++<script>after</script>\n",
+					path + a + "\n" + b + "\n", path + c + "\n" + d + "\n",
+				} {
+					z := snapshot.Compress(raw)
+					_, err = s.InsertSnapshot(context.Background(), domain.ConfigSnapshot{DeviceID: id, TakenAt: time.Now(), SHA256: fmt.Sprint(i)}, z, z)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			for _, tc := range []struct {
+				query, want string
+				unordered   bool
+			}{
+				{"old=1&new=2&syntax=0", "--- old\n---<script>before</script>\n+++ new\n+++<script>after</script>", false},
+				{"old=3&new=4&syntax=1", "-" + a + "\n-" + b + "\n+" + d + "\n+" + c, true},
+			} {
+				var text string
+				var injected, marked bool
+				if err := chromedp.Run(ctx,
+					chromedp.Navigate(base+"/ui/diff?"+tc.query),
+					chromedp.WaitVisible("pre.diff", chromedp.ByQuery),
+					chromedp.Evaluate(`Array.from(document.querySelectorAll("pre.diff > .d-add, pre.diff > .d-del"), e=>e.textContent).join("\n")`, &text),
+					chromedp.Evaluate(`!!document.querySelector("pre.diff script")`, &injected),
+					chromedp.Evaluate(`!!document.querySelector("pre.diff .d-fragment")`, &marked),
+				); err != nil {
+					t.Fatal(err)
+				}
+				if text != tc.want || injected || (tc.unordered && marked) {
+					t.Errorf("%s: rows=%q, injected=%v, fragments=%v", tc.query, text, injected, marked)
+				}
+			}
+		})
+	}
+}
+
 func TestBrowserDiffRouterSelection(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

@@ -108,6 +108,94 @@ func TestUpdateDrilldownAndSavedCheck(t *testing.T) {
 	}
 }
 
+func TestDeviceFirmwarePlatform(t *testing.T) {
+	for _, tc := range []struct {
+		board, arch string
+		unsupported bool
+	}{
+		{"x86 QEMU Standard PC (i440FX + PIIX, 1996)", "x86_64", true},
+		{" CHR ", "arm64", true},
+		{"chr guest", "", true},
+		{"x86", "", true},
+		{" X86 QEMU", "", true},
+		{"", " X86_64 ", true},
+		{"", "x86", true},
+		{"CHRtest", "", false},
+		{"CCR2004", "arm64", false},
+		{"", "", false},
+	} {
+		t.Run(tc.board+"-"+tc.arch, func(t *testing.T) {
+			h, st := testUI(t)
+			ctx := context.Background()
+			id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.UpdateDeviceFacts(ctx, id, domain.Device{Board: tc.board, Arch: tc.arch, OSVersion: "7.24.2"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, fw := range []string{"", "7.24"} {
+				if err := st.RecordDeviceUpdateCheck(ctx, id, "7.24.2", "7.25.3", "stable", fw, "7.24.2", true); err != nil {
+					t.Fatal(err)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices/1?tab=update", nil))
+				body := w.Body.String()
+				if w.Code != 200 || !strings.Contains(body, "Update RouterOS to 7.25.3") ||
+					!strings.Contains(body, `name="check_config_after_update"`) ||
+					strings.Contains(body, `name="upgrade_firmware"`) == tc.unsupported ||
+					strings.Contains(body, `name="firmware_target"`) != (!tc.unsupported && fw != "") ||
+					tc.unsupported && strings.Contains(body, "RouterBOARD firmware") {
+					t.Fatalf("unexpected device actions with firmware %q (status %d)", fw, w.Code)
+				}
+			}
+		})
+	}
+}
+
+func TestDeviceFirmwarePlatformConfirmation(t *testing.T) {
+	h, st := testUI(t)
+	ctx := context.Background()
+	id, err := st.CreateDevice(ctx, domain.Device{Name: "router", Address: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(values url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/ui/devices/1/update", strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-CSRF-Token", "csrf-test")
+		r.Header.Set("HX-Request", "true")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, field := range []string{"upgrade_firmware", "firmware_target"} {
+		if err := st.UpdateDeviceFacts(ctx, id, domain.Device{Board: "CCR2004", Arch: "arm64"}); err != nil {
+			t.Fatal(err)
+		}
+		form := url.Values{"target": {"7.25.3"}, field: {"1"}}
+		w := post(form)
+		_, rest, ok := strings.Cut(w.Body.String(), `name="intent" value="`)
+		if !ok || !strings.Contains(w.Body.String(), "RouterBOARD") {
+			t.Fatal("missing hardware confirmation", w.Body.String())
+		}
+		intent, _, _ := strings.Cut(rest, `"`)
+		if err := st.UpdateDeviceFacts(ctx, id, domain.Device{Board: "CHR"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, values := range []url.Values{form, {"intent": {intent}}} {
+			w = post(values)
+			if w.Code != 400 || !strings.Contains(w.Body.String(), "RouterOS only") {
+				t.Fatal("expected firmware refusal", w.Code, w.Body.String())
+			}
+		}
+	}
+	w := post(url.Values{"target": {"7.25.3"}, "upgrade_firmware": {""}, "check_config_after_update": {"1"}})
+	if !strings.Contains(w.Body.String(), "RouterOS 7.25.3") || strings.Contains(w.Body.String(), "RouterBOARD") || !strings.Contains(w.Body.String(), "Config checks") {
+		t.Fatal(w.Body.String())
+	}
+}
+
 func TestFirmwareOnlyConfirmationAndProgress(t *testing.T) {
 	h, st := testUI(t)
 	ctx := context.Background()

@@ -64,6 +64,41 @@ func TestDiffFragmentsDoNotPairAcrossBoundaries(t *testing.T) {
 	}
 }
 
+func TestDiffFragmentBlockContext(t *testing.T) {
+	// An unordered section is sorted independently on each side. A hunk
+	// carries positional information even when preceded by a section path.
+	lines := []diffLine{{Class: "path"}}
+	block := []diffLine{
+		configLine("del", "-", "set name=first mtu=1500"),
+		configLine("del", "-", "set name=second mtu=1500"),
+		configLine("add", "+", "set name=first mtu=1400"),
+		configLine("add", "+", "set name=second mtu=1400"),
+	}
+	lines = append(lines, block...)
+	lines = append(lines, diffLine{Class: "path"}, diffLine{Class: "hunk"})
+	lines = append(lines, block...)
+	lines = append(lines, diffLine{Class: "path"}, block[0], block[2])
+	highlightDiffFragments(lines)
+	for i, line := range lines {
+		if line.Mark == "" {
+			continue
+		}
+		var changed string
+		for _, tok := range line.Tokens {
+			if tok.Changed {
+				changed += tok.Text
+			}
+		}
+		want := ""
+		if i > len(block) {
+			want = map[string]string{"-": "1500", "+": "1400"}[line.Mark]
+		}
+		if changed != want {
+			t.Errorf("row %d: marked %q, want %q", i, changed, want)
+		}
+	}
+}
+
 func TestDiffFragmentsWorkBounds(t *testing.T) {
 	var oversized []diffLine
 	for range 65 {

@@ -1324,7 +1324,7 @@ func TestErrorRetargetsToFlash(t *testing.T) {
 	defer srv.Close()
 
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/ui/account/password",
-		strings.NewReader("current=wrong&new=brand-new-password"))
+		strings.NewReader("current=wrong&new=brand-new-password&confirm=brand-new-password"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
 	req.Header.Set("X-CSRF-Token", "csrf-test")
@@ -1387,6 +1387,57 @@ func initialOf(t *testing.T, display string) string {
 	return b.String()
 }
 
+func TestAccountPasswordConfirmation(t *testing.T) {
+	h, st := userUI(t, time.Now())
+	ctx := context.Background()
+	before, err := st.UserByName(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(fields string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/ui/account/password?new=NewValue&confirm=NewValue",
+			strings.NewReader("current=hunter2hunter2&"+fields))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-CSRF-Token", "csrf-test")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	for _, fields := range []string{
+		"new=NewValue", "confirm=NewValue", "new=&confirm=", "new=short&confirm=short",
+		"new=NewValue&confirm=", "new=NewValue&confirm=newValue", "new=NewValue&confirm=NewValue+",
+		"new=NewValue%C3%A9&confirm=NewValuee%CC%81",
+		"new=NewValue&new=NewValue&confirm=NewValue", "new=NewValue&new=Different&confirm=NewValue",
+		"new=NewValue&confirm=NewValue&confirm=NewValue", "new=NewValue&confirm=NewValue&confirm=Different",
+	} {
+		w := post(fields)
+		if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "NewValue") || strings.Contains(w.Body.String(), "hunter2hunter2") {
+			t.Fatalf("expected a private refusal for %q, got HTTP %d", fields, w.Code)
+		}
+	}
+	after, err := st.UserByName(ctx, "alice")
+	if err != nil || after.PasswordHash != before.PasswordHash || after.SessionEpoch != before.SessionEpoch {
+		t.Fatal("rejection changed password or session epoch")
+	}
+	if rows, err := st.ListAudit(ctx, sqlite.AuditFilter{}); err != nil || len(rows) != 0 {
+		t.Fatal("unexpected audit on rejected change", err)
+	}
+	w := post("new=NewValue%2B+&confirm=%4EewValue%2B%20")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/ui/login?reason=password-changed" {
+		t.Fatal("missing sign-in redirect", w.Code)
+	}
+	after, err = st.UserByName(ctx, "alice")
+	if err != nil || after.SessionEpoch != before.SessionEpoch+1 {
+		t.Fatal("expected one session epoch change")
+	}
+	if valid, _, err := passwd.Verify(after.PasswordHash, "NewValue+ "); err != nil || !valid {
+		t.Fatal("new password did not preserve exact characters")
+	}
+	if rows, err := st.ListAudit(ctx, sqlite.AuditFilter{}); err != nil || len(rows) != 1 || rows[0].Action != "auth.password_changed" || rows[0].Detail != "alice" {
+		t.Fatal("expected a single password change audit", err)
+	}
+}
+
 // TestAccountPasswordChangeRequiresCurrent: a wrong current password is
 // refused and the stored hash is unchanged.
 func TestAccountPasswordChangeRequiresCurrent(t *testing.T) {
@@ -1396,7 +1447,7 @@ func TestAccountPasswordChangeRequiresCurrent(t *testing.T) {
 	before, _ := st.UserByName(context.Background(), "alice")
 
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/ui/account/password",
-		strings.NewReader("current=wrong&new=brand-new-password"))
+		strings.NewReader("current=wrong&new=brand-new-password&confirm=brand-new-password"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-CSRF-Token", "csrf-test")
 	resp, err := http.DefaultClient.Do(req)

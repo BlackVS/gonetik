@@ -93,6 +93,10 @@ func (t dohTarget) dnsTrust(ctx context.Context, chain DoHChain) bool {
 // CheckDeviceDNS holds one device claim across both reads so a concurrent
 // provider switch cannot mix settings from different operations.
 func (e *Engine) CheckDeviceDNS(ctx context.Context, dev domain.Device) (DoHReport, error) {
+	return e.checkDeviceDNS(ctx, dev, net.DefaultResolver.LookupNetIP, probeDoH)
+}
+
+func (e *Engine) checkDeviceDNS(ctx context.Context, dev domain.Device, lookup dohLookup, probe dohProbe) (DoHReport, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	ctx, release, err := e.claimDeviceForOp(ctx, dev.ID)
@@ -104,13 +108,13 @@ func (e *Engine) CheckDeviceDNS(ctx context.Context, dev domain.Device) (DoHRepo
 	if err != nil {
 		return r, err
 	}
-	r.Settings = append(r.Settings, e.checkDoHEndpoint(ctx, dev.ID, &r)...)
+	r.Settings = append(r.Settings, e.checkDoHEndpoint(ctx, dev.ID, &r, lookup, probe)...)
 	return r, nil
 }
 
 // Check after the inventory read. Use the same pinned-session and destination
 // policy as repair, without opening Safe Mode or writing to the router.
-func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHReport) (rows []DoHRow) {
+func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHReport, lookup dohLookup, probe dohProbe) (rows []DoHRow) {
 	err := e.withDoH(ctx, id, func(ctx context.Context, t dohTarget) error {
 		raw, loadErr := e.Store.DNSProbes(ctx, id)
 		names, parseErr := ParseDNSProbes(raw)
@@ -132,7 +136,7 @@ func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHRepo
 			return nil
 		}
 
-		ep, private, err := t.destination(ctx, s.host, net.DefaultResolver.LookupNetIP)
+		ep, private, err := t.destination(ctx, s.host, lookup)
 		if err != nil {
 			return err
 		}
@@ -143,7 +147,7 @@ func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHRepo
 		}
 		var chain DoHChain
 		var dnsTrusted bool
-		roots, err := probeDoH(ctx, ep)
+		roots, err := probe(ctx, ep)
 		if err != nil {
 			rows = append(rows, DoHRow{"Gonetik TLS", errProbe.Error(), dnsFailed})
 		} else {

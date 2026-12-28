@@ -53,7 +53,7 @@ func TestDoHUnsupportedCurrentURL(t *testing.T) {
 			t.Fatal("chain check did not identify the current setting safely")
 		}
 		var report DoHReport
-		rows := e.checkDoHEndpoint(ctx, id, &report)
+		rows := e.checkDoHEndpoint(ctx, id, &report, nil, nil)
 		if len(rows) == 0 {
 			t.Fatal("missing DNS diagnostics")
 		}

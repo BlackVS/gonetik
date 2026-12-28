@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/BlackVS/gonetik/internal/domain"
+	"github.com/BlackVS/gonetik/internal/driver"
 	"github.com/BlackVS/gonetik/internal/jobs"
 	"github.com/BlackVS/gonetik/internal/releasefeed"
 	"github.com/BlackVS/gonetik/internal/rosver"
 )
 
 type updateTabData struct {
+	Boardless    bool
 	RefreshFacts bool
 	Device       domain.Device
 	Status       *jobs.UpdateStatus
@@ -88,8 +90,14 @@ func (u *ui) deviceUpdateFragment(w http.ResponseWriter, r *http.Request) {
 	u.renderPageBlock(w, "device", "update-tab", u.newPage(r, dev.Name, data))
 }
 
+// An unreadable firmware version alone says nothing about the hardware.
+func boardlessDevice(dev domain.Device) bool {
+	return driver.RouterOSBoardless(dev.Board, dev.Arch)
+}
+
 func savedUpdateTab(dev domain.Device, channel string) updateTabData {
 	d := updateTabData{Device: dev, CheckedAt: dev.UpdateCheckedAt, Channel: channel, Channels: updateChannels, Changelog: changelogURL(channel)}
+	d.Boardless = boardlessDevice(dev)
 	if !dev.UpdateCheckedAt.IsZero() || dev.FirmwareCurrent != "" {
 		d.Status = &jobs.UpdateStatus{Installed: dev.OSVersion, Latest: dev.LatestVersion, Available: dev.UpdateAvailable, Channel: dev.UpdateChannel, FirmwareCurrent: dev.FirmwareCurrent, FirmwareUpgrade: dev.FirmwareAvailable}
 	}
@@ -159,6 +167,11 @@ func (u *ui) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 	firmware := r.FormValue("upgrade_firmware") != ""
 	target := r.FormValue("target")
 	firmwareTarget := r.FormValue("firmware_target")
+	const unsupported = "This device has no RouterBOARD firmware. Refresh the page and update RouterOS only."
+	if r.FormValue("intent") == "" && (firmware || firmwareTarget != "") && boardlessDevice(dev) {
+		u.fail(w, r, http.StatusBadRequest, unsupported)
+		return
+	}
 	fw := ""
 	if firmware {
 		fw = " (and RouterBOARD firmware)"
@@ -202,6 +215,11 @@ func (u *ui) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 	firmwareTarget = vals.Get("firmware_target")
 	if firmwareTarget != "" {
 		firmware = true
+	}
+	// The inventory may have changed since the operator opened the preview.
+	if firmware && boardlessDevice(dev) {
+		u.fail(w, r, http.StatusBadRequest, unsupported)
+		return
 	}
 	if target == "" {
 		u.fail(w, r, http.StatusBadRequest, "run a check first")

@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+func TestUnifiedHeaderLookalikes(t *testing.T) {
+	const hunk = "@@ -1 +1 @@\n--- old\n+++ new\n"
+	for _, prefix := range []string{"", "--- old\n+++ new\n"} {
+		for _, ending := range []string{"\n", "\r\n"} {
+			rows := classifyUnified(strings.ReplaceAll(prefix+hunk, "\n", ending), nil)
+			if len(rows) != 3 || rows[0].Class != "hunk" ||
+				rows[1].Class != "del" || rows[1].Text != "-- old" ||
+				rows[2].Class != "add" || rows[2].Text != "++ new" {
+				t.Fatalf("unexpected unified rows: %#v", rows)
+			}
+		}
+	}
+}
+
 func TestClassifyUnifiedLineEndings(t *testing.T) {
 	const unified = "--- old\n+++ new\n@@ -1,3 +1,3 @@\n /interface list\n-add name=OLD\n+add name=NEW\n \n"
 	want := []struct{ class, mark, text string }{

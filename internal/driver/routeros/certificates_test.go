@@ -88,6 +88,11 @@ func TestCertificateReceiveBudget(t *testing.T) {
 // accepts only the production dial probe and metadata projection.
 func certificateSSH(t *testing.T, output string, hang bool) driver.Target {
 	t.Helper()
+	return commandSSH(t, output, hang, nil)
+}
+
+func commandSSH(t *testing.T, output string, hang bool, reply func(string) string) driver.Target {
+	t.Helper()
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(key)
 	cfg := &ssh.ServerConfig{NoClientAuth: true}
@@ -157,7 +162,11 @@ func certificateSSH(t *testing.T, output string, hang bool) driver.Target {
 								}
 								io.WriteString(ch, output)
 							default:
-								io.WriteString(ch, "failure: unexpected command\n")
+								if reply != nil {
+									io.WriteString(ch, reply(v.Command))
+								} else {
+									io.WriteString(ch, "failure: unexpected command\n")
+								}
 							}
 							status := uint32(0)
 							if strings.HasPrefix(output, "failure:") || strings.HasPrefix(output, "bad command") {

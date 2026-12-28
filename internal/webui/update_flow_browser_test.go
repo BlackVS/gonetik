@@ -16,6 +16,43 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
+func TestBrowserBoardlessUpdate(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, _ := browserOpen(t, width, 844, "/ui/devices/1?tab=update", func(st *sqlite.Store) {
+				id, err := st.CreateDevice(t.Context(), domain.Device{Name: "guest", Address: "192.0.2.1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := st.RecordDeviceFacts(t.Context(), id, domain.Device{Board: "x86 QEMU", Arch: "x86_64", OSVersion: "7.24.2"}, true); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.RecordDeviceUpdateCheck(t.Context(), id, "7.24.2", "7.25.3", "stable", "", "", true); err != nil {
+					t.Fatal(err)
+				}
+			})
+			var ok bool
+			if err := chromedp.Run(ctx,
+				chromedp.WaitVisible(`#tab-upd input[name=check_config_after_update]`, chromedp.ByQuery),
+				chromedp.Evaluate(`!document.querySelector('[name=upgrade_firmware], [name=firmware_target]') &&
+					document.documentElement.scrollWidth <= innerWidth`, &ok),
+			); err != nil || !ok {
+				t.Fatalf("unexpected firmware option or overflow: %v", err)
+			}
+			if err := chromedp.Run(ctx,
+				chromedp.Click(`#tab-upd form[action$="/update"] button`, chromedp.ByQuery),
+				chromedp.WaitVisible(`dialog[open]`, chromedp.ByQuery),
+				chromedp.Evaluate(`(() => {
+					const text = document.querySelector('dialog[open]').textContent;
+					return text.includes('RouterOS 7.25.3') && !text.includes('RouterBOARD');
+				})()`, &ok),
+			); err != nil || !ok {
+				t.Fatalf("unexpected RouterOS confirmation: %v", err)
+			}
+		})
+	}
+}
+
 func TestBrowserHistoricalFirmware(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

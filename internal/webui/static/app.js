@@ -315,6 +315,28 @@
 		input.focus();
 	}
 
+	function clearDialogPasswords(d) {
+		d.querySelectorAll('input[type="password"]').forEach(function (i) {
+			i.value = "";
+		});
+	}
+
+	var pointerTriggers = new WeakMap();
+	function onDialogClose(e) {
+		var d = e.currentTarget;
+		// close() queues its event. A rapid reopen may already own the input.
+		if (d.open) {
+			return;
+		}
+		d.removeEventListener("close", onDialogClose);
+		clearDialogPasswords(d);
+		var trigger = pointerTriggers.get(d);
+		if (trigger) {
+			pointerTriggers.delete(d);
+			trigger.blur();
+		}
+	}
+
 	// <button data-open-dialog="id"> opens the named create dialog.
 	//
 	// On close the browser restores focus to the trigger, which is correct — a
@@ -335,34 +357,23 @@
 			return;
 		}
 		clearFlashErrors();
-		var byPointer = e.detail > 0;
-		// Never carry a typed password across a dialog's lifetime: a rejected
-		// attempt (the dialog closes on every response) must not leave the
-		// wrong value sitting in the field, masked, for the retry. Clear on
-		// close (cancel/submit/Esc) so nothing lingers in the DOM, AND on open
-		// so a reopened dialog is deterministically blank — the close event's
-		// timing relative to the reopen is not something to rely on.
-		function clearPasswords() {
-			d.querySelectorAll('input[type="password"]').forEach(function (i) {
-				i.value = "";
-			});
+		if (e.detail > 0) {
+			pointerTriggers.set(d, b);
+		} else {
+			pointerTriggers.delete(d);
 		}
-		d.addEventListener("close", function onClose() {
-			d.removeEventListener("close", onClose);
-			clearPasswords();
-			if (byPointer) {
-				b.blur();
-			}
-		});
-		clearPasswords();
+		// Reuse one listener across rapid retries. Always start blank even
+		// when the preceding close has not fired yet.
+		d.addEventListener("close", onDialogClose);
+		clearDialogPasswords(d);
 		d.showModal();
 	});
 
-	// Clicking the backdrop closes an open dialog. Backdrop clicks land on
+	// Keep Add device open during accidental outside clicks. Backdrop clicks land on
 	// the dialog element itself but outside its box, so check the bounds
 	// (a click on the dialog's own padding must not close it).
 	document.addEventListener("click", function (e) {
-		if (!(e.target instanceof HTMLDialogElement) || !e.target.open) {
+		if (!(e.target instanceof HTMLDialogElement) || !e.target.open || e.target.id === "add-device") {
 			return;
 		}
 		var r = e.target.getBoundingClientRect();

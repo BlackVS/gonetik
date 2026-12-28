@@ -25,7 +25,10 @@ func highlightDiffFragments(lines []diffLine) {
 		for end < len(lines) && (lines[end].Class == "add" || lines[end].Class == "del") {
 			end++
 		}
-		if end-start <= 128 {
+		// Only unordered sections put changes directly after the path.
+		// Their two independently sorted lists give no positional pairing.
+		unordered := start > 0 && lines[start-1].Class == "path"
+		if end-start <= 128 && (!unordered || end-start == 2) {
 			var removed, added []int
 			for i := start; i < end; i++ {
 				if lines[i].Class == "del" {

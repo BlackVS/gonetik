@@ -122,7 +122,7 @@ func (s *session) Facts(ctx context.Context) (driver.Facts, error) {
 			f.Board = rb["model"]
 		}
 	}
-	if f.FirmwareCurrent == "" && boardless(f.Board) {
+	if f.FirmwareCurrent == "" && driver.RouterOSBoardless(f.Board, f.Arch) {
 		f.FirmwareUnsupported = true
 	}
 	return f, nil
