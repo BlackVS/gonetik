@@ -563,6 +563,30 @@ func (s *Store) SetDeviceAddress(ctx context.Context, id int64, address string, 
 	return err
 }
 
+// EditDeviceEndpoint commits the web edit and audit together, only for the
+// same device instance and endpoint the administrator reviewed.
+func (s *Store) EditDeviceEndpoint(ctx context.Context, old domain.Device, address string, port int, actor string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE devices SET address=?, port=?, updated_at=?
+		WHERE id=? AND instance_id=? AND address=? AND port=?`,
+		address, port, now(), old.ID, old.InstanceID, old.Address, old.Port)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("device endpoint changed")
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log(at,actor,action,device_id,detail,mutating)
+		VALUES(?,?,'device.set-address',?,'{}',1)`, now(), actor, old.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // --- known hosts (TOFU pinning) ---
 
 // KnownHostKey returns the pinned host key for a device ("" if none yet).

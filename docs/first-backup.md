@@ -146,7 +146,13 @@ Keep the existing device. Changing its address preserves its history,
 credentials and pinned SSH host key. Use this procedure only for the same
 router. Check the new destination independently before connecting.
 
-Open a root shell on the machine running Gonetik. For Proxmox, open the
+Sign in as an administrator, open the router and select the pencil beside
+the address in **Facts** (**Edit address**). Enter the IP address or hostname
+and SSH port, then choose **Save address**. Use **Refresh device facts**
+to check the connection. If the SSH identity changed, verify the new key
+independently before trusting it.
+
+For the command line, open a root shell on the machine running Gonetik. For Proxmox, open the
 Gonetik container's **Console**. These examples assume the standard Linux
 installation. Replace `edge-lab` with the name shown in **Devices**, which
 can differ from the RouterOS identity. Replace `192.0.2.25` with the

@@ -397,6 +397,14 @@ legend { color: var(--muted); font-size: 12px; padding: 0 6px; }
 .facts .btn-row { justify-content: flex-end; }
 .facts .kv .btn-row { justify-content: flex-start; }
 .facts .kv .inline-form { margin: 0; }
+#device-endpoint { overflow-wrap: anywhere; }
+#edit-endpoint summary { display: inline-flex; max-width: 100%; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+#edit-endpoint summary::-webkit-details-marker { display: none; }
+#edit-endpoint svg { flex: none; color: var(--accent); }
+#edit-endpoint summary:hover svg, #edit-endpoint[open] svg { color: var(--fg); }
+tr[id^="job-"]:target { outline: 2px solid var(--accent); outline-offset: -2px; scroll-margin-top: 5rem; }
+#edit-endpoint .stack { min-width: 0; max-width: 24rem; margin-top: 8px; }
+#edit-endpoint input { min-width: 0; }
 .facts .kv .device-version-action { width: 100%; min-height: 24px; padding: 1px 8px; line-height: 18px; white-space: nowrap; }
 .device-data { margin-top: 28px; }
 .device-data .tabs { flex-wrap: wrap; }

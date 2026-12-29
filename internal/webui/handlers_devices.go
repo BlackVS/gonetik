@@ -2,19 +2,21 @@ package webui
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
-	"github.com/skip2/go-qrcode"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/BlackVS/gonetik/internal/domain"
 	"github.com/BlackVS/gonetik/internal/fleet"
 	"github.com/BlackVS/gonetik/internal/jobs"
-
 	"github.com/BlackVS/gonetik/internal/store/sqlite"
+	"github.com/skip2/go-qrcode"
 )
 
 const devicesPageSize = 100
@@ -275,6 +277,31 @@ func (u *ui) deviceAdd(w http.ResponseWriter, r *http.Request) {
 	u.flashRedirect(w, r, fmt.Sprintf("/ui/devices/%d", devID), "Device added.")
 }
 
+func (d deviceDetail) Endpoint() string {
+	return net.JoinHostPort(d.Device.Address, strconv.Itoa(d.Device.Port))
+}
+
+func (d deviceDetail) EndpointVersion() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(d.Device.InstanceID+"\x00"+d.Endpoint())))
+}
+
+var deviceHostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+
+func validDeviceHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if len(host) > 253 || strings.Trim(host, "0123456789.") == "" {
+		return false
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+		if !deviceHostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func (u *ui) deviceEdit(w http.ResponseWriter, r *http.Request) {
 	if !u.needAdmin(w, r) {
 		return
@@ -284,25 +311,50 @@ func (u *ui) deviceEdit(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, http.StatusBadRequest, "invalid id")
 		return
 	}
-	if addr := strings.TrimSpace(r.FormValue("address")); addr != "" {
-		port, _ := strconv.Atoi(r.FormValue("port"))
-		dev, _ := u.Store.GetDevice(r.Context(), id)
-		if port == 0 {
-			port = dev.Port
-		}
-		if err := u.Store.SetDeviceAddress(r.Context(), id, addr, port); err != nil {
+	if err := r.ParseForm(); err != nil {
+		u.fail(w, r, http.StatusBadRequest, "Invalid device form.")
+		return
+	}
+	f := r.PostForm
+	back := fmt.Sprintf("/ui/devices/%d", id)
+	if f.Has("tags") && !f.Has("address") && !f.Has("port") && !f.Has("endpoint_version") {
+		if err := u.Store.SetDeviceTags(r.Context(), id, splitCSV(f.Get("tags"))); err != nil {
 			u.fail(w, r, http.StatusInternalServerError, "storage error")
 			return
 		}
+		u.audit(r, "device.update", id, "")
+		redirectSeeOther(w, r, back)
+		return
 	}
-	if _, ok := r.Form["tags"]; ok {
-		if err := u.Store.SetDeviceTags(r.Context(), id, splitCSV(r.FormValue("tags"))); err != nil {
-			u.fail(w, r, http.StatusInternalServerError, "storage error")
-			return
-		}
+	if len(f["address"]) != 1 || len(f["port"]) != 1 || len(f["endpoint_version"]) != 1 || f.Has("tags") {
+		u.fail(w, r, http.StatusBadRequest, "Submit one address and SSH port together.")
+		return
 	}
-	u.audit(r, "device.update", id, "")
-	redirectSeeOther(w, r, fmt.Sprintf("/ui/devices/%d", id))
+	addr := strings.TrimSpace(f.Get("address"))
+	if !validDeviceHost(addr) {
+		u.fail(w, r, http.StatusBadRequest, "Enter an IP address or DNS hostname without a port or brackets.")
+		return
+	}
+	raw := f.Get("port")
+	port, err := strconv.ParseUint(raw, 10, 16)
+	if err != nil || len(raw) > 5 || port == 0 {
+		u.fail(w, r, http.StatusBadRequest, "Enter an SSH port from 1 to 65535.")
+		return
+	}
+	dev, err := u.Store.GetDevice(r.Context(), id)
+	if err != nil {
+		u.fail(w, r, http.StatusNotFound, "Device not found.")
+		return
+	}
+	if f.Get("endpoint_version") != (deviceDetail{Device: dev}).EndpointVersion() {
+		u.fail(w, r, http.StatusConflict, "Device or address changed. Reload before editing.")
+		return
+	}
+	if err := u.Store.EditDeviceEndpoint(r.Context(), dev, addr, int(port), session(r).Actor); err != nil {
+		u.fail(w, r, http.StatusConflict, "Could not save the address. Reload and check the current device.")
+		return
+	}
+	u.flashRedirect(w, r, back, "Address and SSH port saved. Refresh device facts to check connectivity.")
 }
 
 func (u *ui) deviceBackup(w http.ResponseWriter, r *http.Request) {

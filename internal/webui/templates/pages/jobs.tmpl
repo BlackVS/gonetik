@@ -14,6 +14,7 @@
 		<tr id="job-{{.ID}}">
 			<td>{{.ID}}</td><td>{{.Name}}
 {{if and (eq .Kind "dns_forwarders") (jobAvailable .Kind)}}
+{{if .Params.mode}}<div class="small">From Gonetik host (LAN){{if eq .Params.mode "lan-alert"}} · alerts on{{end}}</div>{{end}}
 {{if not .Params.approval}}<div class="notice">Approval expired. Delete and recreate on the DNS tab.</div>{{end}}
 {{$h:=index $.Data.ForwardHistory .ID}}
 <div class="small">Last run {{if $h.Last}}<a href="/ui/jobs/runs/{{$h.Last}}">#{{$h.Last}}</a>{{else}}—{{end}} · Last success {{if $h.Success}}<a href="/ui/jobs/runs/{{$h.Success}}">#{{$h.Success}}</a>{{else}}—{{end}}</div>

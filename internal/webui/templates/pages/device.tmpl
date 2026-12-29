@@ -31,7 +31,26 @@
 	<section class="facts">
 		<h2>Facts</h2>
 		<table class="kv"><tbody>
-			<tr><td>Address</td><td colspan="2" class="mono">{{$d.Address}}:{{$d.Port}}</td></tr>
+			<tr><td>Address</td><td colspan="2">
+				{{if $admin}}
+				<details id="edit-endpoint">
+					<summary title="Edit address" aria-label="Edit address for {{.Data.Endpoint}}">
+						<span class="mono" id="device-endpoint">{{.Data.Endpoint}}</span>
+						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M15 5l4 4M3 21l4-1L21 6l-4-4L3 16z"/></svg>
+					</summary>
+					<form class="stack" method="post" action="/ui/devices/{{$d.ID}}/edit" hx-post="/ui/devices/{{$d.ID}}/edit">
+						<input type="hidden" name="csrf" value="{{$csrf}}">
+						<input type="hidden" name="endpoint_version" value="{{.Data.EndpointVersion}}">
+						<label>IP address or hostname<input name="address" required maxlength="253" value="{{$d.Address}}" spellcheck="false"></label>
+						<label>SSH port<input name="port" type="number" required min="1" max="65535" value="{{$d.Port}}"></label>
+						<p class="muted">Verify this is the same router before saving. Future jobs use this address with the existing credentials. Any pinned SSH key stays in place. Saving does not test the connection.</p>
+						<button class="btn btn-primary" type="submit">Save address</button>
+					</form>
+				</details>
+				{{else}}
+				<span class="mono" id="device-endpoint">{{.Data.Endpoint}}</span>
+				{{end}}
+			</td></tr>
 			</tbody><tbody id="device-versions">{{template "device-version-rows" .}}</tbody><tbody>
 			<tr><td>Board</td><td colspan="2">{{$d.Board}}</td></tr>
 			<tr><td>Arch</td><td colspan="2">{{$d.Arch}}</td></tr>
