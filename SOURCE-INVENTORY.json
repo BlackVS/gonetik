@@ -22,7 +22,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "2136207527915d51b019d80635c23c22a069a56b7d757b422d4d7a5ce5da30a8",
+      "sha256": "b7c1b93711ef0584b9c9e7f316a1a2bf6a02b7e19f1ea966e397acf8bf38e743",
       "bytes": 8562,
       "first_party": true
     },
@@ -808,7 +808,7 @@
     },
     {
       "path": "docs/proxmox.md",
-      "sha256": "a4e43f8ae62240c178cdd7b631399ba6ddc49abc75678ed0f912d3a98b6959b9",
+      "sha256": "c347ed356e5fb602632100cca0fd2c91fe6536bbd397b2af37be08c2aeeef32c",
       "bytes": 3798,
       "first_party": true
     },
@@ -5842,7 +5842,7 @@
     },
     {
       "path": "proxmox.py",
-      "sha256": "8e8bb45a3c01a694f0eed5831faa396993c764f475365665708b20f19f4ca9ce",
+      "sha256": "7ddb2f293a4f013b3a9b766d6a6634d5d4307fb22d6bc8bef6b72291e64c3070",
       "bytes": 9358,
       "first_party": true
     },
