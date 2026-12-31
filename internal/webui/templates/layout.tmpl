@@ -241,7 +241,13 @@
 {{end}}
 
 {{define "confirm-modal"}}
-<dialog class="modal" data-autoshow aria-labelledby="confirm-title">
+{{if .Data.CancelURL}}<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Data.Label}}</title>
+<link rel="stylesheet" href="/ui/static/app.css">
+{{end}}
+<dialog class="modal" {{if .Data.CancelURL}}open{{else}}data-autoshow{{end}} aria-labelledby="confirm-title">
 	<h3 id="confirm-title">{{.Data.Label}}</h3>
 	<p>{{.Data.Summary}}</p>
 	{{with .Data.Warning}}<p class="warn">⚠ {{.}}</p>{{end}}
@@ -268,7 +274,7 @@
 		</label>
 		{{end}}
 		<div class="modal-actions">
-			<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+			{{if .Data.CancelURL}}<a class="btn" href="{{.Data.CancelURL}}">Cancel</a>{{else}}<button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>{{end}}
 			{{/* Not disabled in the markup: without JS nothing would ever
 			     re-enable it, and the no-JS operator would face a dead button.
 			     app.js disables it on load — it can undo what it did — and the

@@ -50,12 +50,13 @@ func TestDNSAssembledReport(t *testing.T) {
 	const custom = "Custom domains may use other forwarders"
 	var customAdvice string
 	for _, tc := range []struct {
-		name, host, probe string
-		cached, noPin     bool
-		dns               DNSStatus
-		tail, advice      string
-		preview           bool
+		name, host, probe       string
+		cached, noPin, reserved bool
+		dns                     DNSStatus
+		tail, advice            string
+		preview                 bool
 	}{
+		{name: "reserved current query", host: public, reserved: true, dns: dnsPassed, tail: "Provider name=Passed, Gonetik TLS=Passed, Router CA=Warning, Router Fetch=Warning", advice: errCurrentURL.Error()},
 		{name: "custom success", host: public, probe: "internal.test", dns: dnsPassed, tail: full, advice: custom},
 		{name: "custom failure", host: public, probe: "bad.test", dns: dnsFailed, tail: full, advice: custom},
 		{name: "cached automatic", host: public, cached: true, dns: dnsWarning, tail: full, advice: "Retry Check DNS later"},
@@ -70,6 +71,9 @@ func TestDNSAssembledReport(t *testing.T) {
 			url := ""
 			if tc.host != "" {
 				url = "https://" + tc.host + "/dns-query"
+				if tc.reserved {
+					url += "?dns=private"
+				}
 			}
 			session := &dohSession{replies: map[string]string{
 				globalDoH: fmt.Sprintf("%d:true:1:0", len(url)), globalProvider: "other", forwarderDoH: "0",
@@ -139,7 +143,11 @@ func TestDNSAssembledReport(t *testing.T) {
 			} else if len(s.bootstrap) != 0 {
 				t.Fatal("unexpected bootstrap", s.bootstrap)
 			}
-			if url != "" && !tc.noPin {
+			if tc.reserved {
+				if report.Advice != errCurrentURL.Error() || report.Settings[len(report.Settings)-1].Detail != errCurrentURL.Error() || len(s.fetched) != 0 {
+					t.Fatal("reserved current query must give current URL guidance without dispatch")
+				}
+			} else if url != "" && !tc.noPin {
 				if len(s.fetched) != 1 || s.fetched[0] != url {
 					t.Fatal("fetch", s.fetched)
 				}

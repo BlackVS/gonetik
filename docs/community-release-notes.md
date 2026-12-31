@@ -1,8 +1,9 @@
-# Gonetik Community v0.22.0
+# Gonetik Community v0.22.2
 
-### Added
+### Fixed
 
-- Administrators can select the pencil beside the address in **Facts** to correct a router's
-  IP address or hostname and SSH port while keeping its history, credentials
-  and trusted SSH host key. Select **Refresh device facts** to test the new
-  address.
+- **Save test settings** keeps the DNS test domains section open. You can
+  check your saved names without reopening it.
+- If the current DoH URL includes the reserved `dns` query parameter,
+  **Check DNS** identifies the router setting in both the summary and
+  the Router Fetch result.

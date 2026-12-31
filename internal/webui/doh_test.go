@@ -183,3 +183,32 @@ func TestRouterCertificatesAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestDoHProviderPreviewModes(t *testing.T) {
+	u := newUI(Config{})
+	for _, tc := range []struct {
+		kind, hx string
+		native   bool
+	}{
+		{"device-doh-provider", "", true},
+		{"device-doh-provider", "false", true},
+		{"device-doh-provider", "true", false},
+		{"device-doh", "", false},
+	} {
+		mux := chi.NewRouter()
+		mux.Post("/ui/devices/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
+			u.confirmed(w, r, tc.kind, "Review", "Check provider")
+		})
+		r := httptest.NewRequest("POST", "/ui/devices/12/preview", strings.NewReader("selected=private-profile"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("HX-Request", tc.hx)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		body := w.Body.String()
+		if strings.Contains(body, "private-profile") || !strings.Contains(body, `name="intent"`) ||
+			strings.Contains(body, `href="/ui/devices/12?tab=dns#doh-provider"`) != tc.native ||
+			strings.Contains(body, "data-autoshow") == tc.native {
+			t.Errorf("unexpected confirmation for %q with HX-Request %q", tc.kind, tc.hx)
+		}
+	}
+}

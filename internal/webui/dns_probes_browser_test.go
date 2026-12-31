@@ -28,8 +28,10 @@ func TestBrowserDNSProbes(t *testing.T) {
 			defer cancel()
 			var buf []byte
 			value := "intranet.test"
+			wantSelectors := 0
 			if binaryEdition() == "Pro" {
 				value += "\nexternal.test"
+				wantSelectors = 2
 			}
 			if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 900), chromedp.Navigate(srv.URL+"/ui/devices/1?tab=dns"),
 				chromedp.Click("#dns-probes summary", chromedp.ByQuery),
@@ -42,9 +44,14 @@ func TestBrowserDNSProbes(t *testing.T) {
 			}
 			if err := chromedp.Run(ctx,
 				chromedp.Poll(`document.querySelector('#dns-probes summary')?.textContent.includes('Custom')`, nil),
+				chromedp.Poll(`document.querySelector('#dns-probes').open && !location.href.includes('intranet.test') && document.querySelector('#flash').textContent.includes('DNS test settings saved')`, nil),
+				chromedp.Poll(fmt.Sprintf(`(() => {
+					const lists = document.querySelectorAll('#dns-probes #forwarder-check select[name=name]');
+					return lists.length === %d && Array.from(lists).every(s =>
+						s.options.length === 2 && s.options[0].value === 'intranet.test' && s.options[1].value === 'external.test');
+				})()`, wantSelectors), nil),
 				chromedp.Click("#check-doh", chromedp.ByQuery),
 				chromedp.Poll(`document.querySelector('#doh-result')?.textContent.includes('intranet.test')`, nil),
-				chromedp.Click("#dns-probes summary", chromedp.ByQuery),
 				chromedp.Poll(`document.querySelector('#dns-domains').value.startsWith('intranet.test') && document.querySelector('#tab-dns').scrollWidth<=document.querySelector('#tab-dns').clientWidth+1`, nil),
 				chromedp.Screenshot("#tab-dns", &buf, chromedp.ByQuery)); err != nil {
 				t.Fatal(err)

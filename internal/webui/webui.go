@@ -264,6 +264,7 @@ type pendingAction struct {
 
 // confirmModal is the data for the shared confirm-dialog fragment.
 type confirmModal struct {
+	CancelURL       string // Standalone provider preview for a native form POST.
 	AllowProtection bool
 	Label           string
 	Summary         string
@@ -368,8 +369,15 @@ func (u *ui) confirmedTyping(w http.ResponseWriter, r *http.Request, kind, summa
 		return p.Values, true
 	}
 	_ = r.ParseForm()
+	var cancelURL string
+	if kind == "device-doh-provider" && r.Header.Get("HX-Request") != "true" {
+		if id, err := pathID(r); err == nil {
+			cancelURL = fmt.Sprintf("/ui/devices/%d?tab=dns#doh-provider", id)
+		}
+	}
 	tok := u.confirms.Mint(pendingAction{Kind: kind, Path: r.URL.Path, Values: r.PostForm, Phrase: phrase})
 	u.renderBlock(w, "confirm-modal", page{Data: confirmModal{
+		CancelURL:       cancelURL,
 		AllowProtection: kind == "config_backup-create" || kind == "binary_backup-create",
 		Label:           label,
 		Summary:         summary, Warning: warning, Action: r.URL.Path, Intent: tok,

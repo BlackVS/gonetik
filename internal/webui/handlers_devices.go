@@ -104,6 +104,7 @@ type deviceDetail struct {
 	DNSTab              bool
 	ProbeLimit          int
 	ProbeNames          string
+	ProbeOpen           bool
 	ForwardNames        []string
 	ProbeUnavailable    bool
 	CertificateTab      bool
@@ -149,6 +150,7 @@ func (u *ui) devicePage(w http.ResponseWriter, r *http.Request) {
 	dd.CertificateTab = r.URL.Query().Get("tab") == "certificates" && session(r).IsAdmin() && hasCapability("configuration.changes")
 	dd.DNSTab = r.URL.Query().Get("tab") == "dns" && session(r).IsAdmin()
 	if session(r).IsAdmin() {
+		dd.ProbeOpen = dd.DNSTab && r.URL.Query().Get("dns-settings") == "open"
 		dd.ProbeLimit = jobs.DNSProbeLimit
 		raw, readErr := u.Store.DNSProbes(r.Context(), id)
 		names, parseErr := jobs.ParseDNSProbes(raw)
@@ -469,7 +471,7 @@ func (u *ui) deviceDNSProbes(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, r, 500, "Cannot save DNS test settings. Reload and try again.")
 		return
 	}
-	u.flashRedirect(w, r, fmt.Sprintf("/ui/devices/%d?tab=dns", id), "DNS test settings saved in Gonetik. Run Check DNS to see the results.")
+	u.flashRedirect(w, r, fmt.Sprintf("/ui/devices/%d?tab=dns&dns-settings=open", id), "DNS test settings saved in Gonetik. Run Check DNS to see the results.")
 }
 
 func (u *ui) deviceDoHCheck(w http.ResponseWriter, r *http.Request) {

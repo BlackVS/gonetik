@@ -49,13 +49,23 @@ func validDoHAnswer(raw string) bool {
 	return len(rest) == 0 && string(b[8:12]) == "\x00\x00\x00\x00"
 }
 
-func (t dohTarget) fetch(ctx context.Context, endpoint string) error {
-	if _, err := dohHost(endpoint); err != nil {
-		return err
+// Fetch appends its own dns parameter. Keep this check out of state()
+// so an operator can still replace an unusable current URL.
+func dohFetchHost(endpoint string) (string, error) {
+	host, err := dohHost(endpoint)
+	if err != nil {
+		return "", err
 	}
-	u, _ := url.Parse(endpoint)
+	u, _ := url.Parse(endpoint) // Already parsed by dohHost.
 	if u.Query().Has("dns") {
-		return errURL
+		return "", errURL
+	}
+	return host, nil
+}
+
+func (t dohTarget) fetch(ctx context.Context, endpoint string) error {
+	if _, err := dohFetchHost(endpoint); err != nil {
+		return err
 	}
 	f, ok := t.Session.(interface {
 		FetchDoH(context.Context, string) string
@@ -160,10 +170,13 @@ func (e *Engine) checkDoHEndpoint(ctx context.Context, id int64, report *DoHRepo
 			rows = append(rows, DoHRow{"Gonetik TLS", s.host + " · Verified chain · SHA-256 " + chain.SHA256, dnsPassed}, DoHRow{"Router CA", chain.Trust, status})
 		}
 		fetchErr := t.fetch(ctx, s.raw)
+		if fetchErr == errURL {
+			fetchErr = errCurrentURL
+		}
 		report.advise(chain, s.enabled, dnsTrusted, fetchErr, resolver.Status, roots)
 		if fetchErr != nil {
 			status := dnsFailed
-			if fetchErr == errURL {
+			if fetchErr == errCurrentURL {
 				status = dnsWarning
 			}
 			rows = append(rows, DoHRow{"Router Fetch", fetchErr.Error(), status})

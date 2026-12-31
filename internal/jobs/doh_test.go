@@ -26,6 +26,15 @@ func (s *dohSession) Run(ctx context.Context, cmd string) (string, error) {
 }
 
 var unsupportedDoHURLs = []string{
+	"https://user:private@dns.example.org/query",
+	"https://dns.example.org/query#private",
+	"https://dns.example.org/query?id=private/other",
+	"https://-private.example.org/query",
+	"https://private_.example.org/query",
+	"https://Private.example.org/query",
+	"https://private/query",
+	"https://private.123/query",
+	"https://private.0xabc/query",
 	"https://192.0.2.1/private",
 	"https://[2001:db8::1]/private",
 	"https://dns.example.org:8443/private",

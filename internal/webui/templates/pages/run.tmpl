@@ -17,7 +17,7 @@
 <h2>DNS comparison</h2>
 {{if .Data.Run.Output}}<pre class="conf run-error">{{.Data.Run.Output}}</pre>{{end}}
 <p>Member numbers follow the approved order. A completed comparison can include warnings.</p>
-<a href="/ui/devices/{{.Data.Run.DeviceID}}?tab=dns#forwarder-check">Review DNS settings</a>
+<a href="/ui/devices/{{.Data.Run.DeviceID}}?tab=dns&amp;dns-settings=open#dns-probes">Review DNS settings</a>
 {{end}}
 {{if or (eq .Data.Run.Kind "security_check") (eq .Data.Run.Kind "security_refresh")}}
 <h2>Security check result</h2>

@@ -72,7 +72,17 @@ func TestBrowserDoH(t *testing.T) {
 				if err := chromedp.Run(ctx,
 					chromedp.Click("#doh-provider summary", chromedp.ByQuery),
 					chromedp.Evaluate(`(() => {
-    const form = document.querySelector('#doh-provider form');
+    let form = document.querySelector('#doh-provider form');
+    form.elements.provider.value = 'nextdns';
+    window.dispatchEvent(new Event('pageshow'));
+    if (form.elements.profile.disabled || !form.elements.endpoint.disabled) throw new Error('restored profile');
+    const replacement = form.cloneNode(true);
+    replacement.elements.provider.value = 'custom';
+    form.replaceWith(replacement);
+    form = replacement;
+    htmx.process(form);
+    form.dispatchEvent(new Event('htmx:afterSwap', {bubbles:true}));
+    if (form.elements.endpoint.disabled || !form.elements.profile.disabled) throw new Error('swapped endpoint');
     const select = form.elements.provider;
     for (const value of ['', 'nextdns', 'custom', 'cloudflare', 'google', 'quad9', 'adguard', 'controld', 'nextdns', '', 'custom']) {
         if (value || select.value) {

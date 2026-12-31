@@ -73,6 +73,12 @@ func TestDNSProbesSave(t *testing.T) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
+		if want == http.StatusSeeOther {
+			loc, err := w.Result().Location()
+			if err != nil || loc.Query().Get("dns-settings") != "open" || strings.Contains(strings.ToLower(loc.String()), "intranet") {
+				t.Fatal("unexpected DNS settings redirect", loc, err)
+			}
+		}
 		if w.Code != want {
 			t.Fatalf("got %d want %d %.120s", w.Code, want, w.Body.String())
 		}
@@ -136,6 +142,9 @@ func TestForwarderEdition(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/ui/devices/1?tab=dns", nil))
 	pro := binaryEdition() == "Pro"
+	if strings.Contains(w.Body.String(), `id="dns-probes" open`) || strings.Contains(w.Body.String(), "DNS test domains and forwarders") != pro {
+		t.Fatal("unexpected DNS disclosure", binaryEdition())
+	}
 	if w.Code != 200 || strings.Contains(w.Body.String(), "Compare DNS forwarders") != pro {
 		t.Fatal(w.Code, binaryEdition())
 	}

@@ -13,8 +13,10 @@ import (
 	"strings"
 )
 
-var errURL = errors.New("Use an HTTPS DNS hostname and path on port 443. Credentials, fragments and unsupported characters are not allowed.")
-var errCurrentURL = errors.New("Gonetik cannot check the router's current DoH URL. Review IP > DNS > Use DoH Server on the router. Gonetik requires an HTTPS hostname on port 443 and a path without percent escapes.")
+const dohURLHelp = "Use https://dns.example.org/dns-query as a model. Use at least two lowercase DNS labels with letters, digits or internal hyphens. Use port 443 and a nonempty path. Paths and queries allow ASCII letters, digits and ._~- with / in paths or =&+ in queries. Omit IP addresses, credentials, fragments and percent escapes. Fetch reserves the dns parameter."
+
+var errURL = errors.New("Check the proposed DoH URL. " + dohURLHelp)
+var errCurrentURL = errors.New("Gonetik cannot check the router's current DoH URL. Review IP > DNS > Use DoH Server on the router. " + dohURLHelp)
 var errAddress = errors.New("Cannot verify the resolver address. Check DNS and the permitted destinations on the Gonetik host.")
 
 var dohLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
